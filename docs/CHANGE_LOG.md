@@ -6,6 +6,7 @@ Changes back-ported from the Galileo project's copy of the library.
 
 ### New Features
 
+- **"Support Us" dialog on exit**: closing AstroFiler shows a thank-you dialog with the Starseekers.ca logo and Patreon and PayPal links, and a "Do not show this again" checkbox. The choice is remembered per version (`ui/hide_support_dialog_version` in the application settings), so it comes back automatically after an upgrade
 - **SFTP downloads**: a new "SFTP" entry in the Download dialog lists and fetches FITS files from any SSH/SFTP server (remote observatory, data server). Account, password, key file, remote folder, port and host-key policy are set under Config > Smart Telescopes
 - **Verify File Integrity**: a new button on the Duplicates tab re-hashes every catalogued file and reports files that are missing or no longer match the hash recorded at import
 

@@ -257,6 +257,80 @@ class AstroFilerGUI(QMainWindow):
         about_action = help_menu.addAction('&About AstroFiler')
         about_action.triggered.connect(lambda: self.switch_view(7))
 
+    _PAYPAL_URL = ("https://www.paypal.com/donate/?business=gord.tulloch%40gmail.com"
+                   "&amp;no_recurring=0&amp;item_name=Support+Starseekers.ca&amp;currency_code=USD")
+
+    def closeEvent(self, event):
+        """Show the "Support Us" dialog on exit (once per version unless dismissed)."""
+        try:
+            self._show_support_dialog()
+        except Exception:
+            logger.exception("Support Us dialog failed")   # never block quitting
+        super().closeEvent(event)
+
+    def _show_support_dialog(self) -> None:
+        """Farewell dialog with a "Do not show this again" box under the logo.
+
+        The choice is remembered for the running version only, so a new release
+        shows the dialog again.
+        """
+        from pathlib import Path
+        from PySide6.QtCore import QSettings
+        from PySide6.QtGui import QColor, QPalette, QPixmap
+        from PySide6.QtWidgets import QCheckBox, QGridLayout, QLabel, QSpacerItem
+
+        settings = QSettings()
+        if str(settings.value("ui/hide_support_dialog_version", "")) == VERSION:
+            return
+        if getattr(self, "_support_dialog_shown", False):
+            return
+        self._support_dialog_shown = True
+
+        accent = "#4a9eff"
+        box = QMessageBox(self)
+        pal = box.palette()
+        pal.setColor(QPalette.Link, QColor(accent))
+        pal.setColor(QPalette.LinkVisited, QColor(accent))
+        box.setPalette(pal)
+        box.setWindowTitle("Support Us")
+        box.setTextFormat(Qt.RichText)
+        size = (box.font().pointSizeF() if box.font().pointSizeF() > 0 else 10.0) + 4
+        box.setText(
+            f"<div style='font-size:{size:g}pt'>"
+            f"<p>This is a <a href='https://starseekers.ca' style='color:{accent}'>Starseekers.ca</a> "
+            "project, providing free open-source software to the amateur astronomer.</p>"
+            "<p>We hope you have enjoyed using this software. If you have found it useful, "
+            "please consider supporting us through our Patreon page at "
+            f"<a href='https://www.patreon.com/starseekersca' style='color:{accent}'>"
+            "https://www.patreon.com/starseekersca</a>.</p>"
+            "<p>One-time contributions can also be made via "
+            f"<a href='{self._PAYPAL_URL}' style='color:{accent}'>Paypal</a>.</p>"
+            "<p>This application is a labour of love but it costs real money to maintain the "
+            "website, developer licenses, and test equipment. Please support us so we can "
+            "continue developing new software!</p></div>"
+        )
+        logo = Path(__file__).resolve().parents[3] / "images" / "starseekers.png"
+        pixmap = QPixmap(str(logo))
+        if not pixmap.isNull():
+            box.setIconPixmap(pixmap.scaledToWidth(320, Qt.SmoothTransformation))
+
+        dont_show = QCheckBox("Do not show this again")
+        box.setCheckBox(dont_show)
+        grid = box.layout()
+        if isinstance(grid, QGridLayout):
+            grid.removeWidget(dont_show)                      # under the logo, not the text
+            grid.addWidget(dont_show, 2, 0, Qt.AlignHCenter)
+            grid.setHorizontalSpacing(60)                     # wide gutter between logo and text
+            text = box.findChild(QLabel, "qt_msgbox_label")
+            if text is not None:                              # centre vertically against the logo
+                grid.removeWidget(text)
+                grid.addWidget(text, 0, 1, 2, 1, Qt.AlignVCenter | Qt.AlignLeft)
+            grid.addItem(QSpacerItem(int(box.sizeHint().width() * 0.9375), 0),
+                         grid.rowCount(), 0, 1, grid.columnCount())
+        box.exec()
+        if dont_show.isChecked():
+            settings.setValue("ui/hide_support_dialog_version", VERSION)
+
     def check_for_updates(self):
         """Manually trigger a GitHub update check."""
         try:
