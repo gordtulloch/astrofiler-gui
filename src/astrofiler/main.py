@@ -14,7 +14,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from astrofiler.paths import get_log_path, resource_path
+from astrofiler.paths import get_database_path, get_log_path, resource_path
 
 logger = logging.getLogger(__name__)
 
@@ -185,13 +185,33 @@ def main() -> int:
         app = QApplication(sys.argv)
         QCoreApplication.setOrganizationName("AstroFiler")
         QCoreApplication.setApplicationName("AstroFiler")
+        # Before the splash (it stays on top) and before anything creates the database
+        imported = None
+        if not get_database_path().exists():
+            from astrofiler.ui.first_run import run_first_run
+            carry_on, imported = run_first_run()
+            if not carry_on:
+                return 0
+
         splash, splash_update = _show_splash(app)
 
         splash_update("Importing database layer...")
         from astrofiler.database import setup_database
 
         splash_update("Running database migrations...")
-        setup_database()  # Initialize the database and tables
+        try:
+            setup_database()  # Initialize the database and tables
+        except Exception as e:
+            if imported is None:
+                raise
+            splash.close()
+            from astrofiler.models.base import db
+            if not db.is_closed():
+                db.close()
+            kept = imported.set_aside()
+            raise DatabaseError(
+                f"The old catalog could not be upgraded:\n{e}\n\nYour old folder is unchanged. "
+                f"The failed copy was kept as {kept}. Start AstroFiler again to retry.") from e
 
         splash_update("Importing UI shell...")
         from astrofiler.ui.main_window import AstroFilerGUI

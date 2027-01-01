@@ -2,6 +2,7 @@
 
 ## Version 1.3.0 (unreleased)
 
+- **Moving from a source install**: when AstroFiler starts and finds no database it asks whether to **Install New** or **Migrate from Existing**. Migrating copies the database and settings from your old `astrofiler-gui` folder and upgrades the copy; the old folder is not changed. Close the old AstroFiler first. Your image files stay where they are, so keep them.
 - **Builds brought in line with Galileo**: the Linux and Raspberry Pi AppImages no longer bundle their own GLib libraries, which clash with the host's, and the Apple silicon build runs on `macos-15`.
 - **Launchers no longer update AstroFiler.** The Windows, Linux and macOS launchers, and the ones the installers create, used to reset the folder to the latest code from GitHub on every start. Upgrading is now a deliberate step with the upgrade scripts. If you installed an earlier version, run the installer again to replace your launchers.
 - **Library rebuilt on the Galileo project's current code.** The catalog, ingest, sessions, calibration, masters, processing and screens are replaced with Galileo's later versions, adapted to `astrofiler.ini`, AstroFiler's paths and keyring. New views: **Calibration**, **Masters**, **Mappings** and **Cloud Sync** (previously dialogs or missing) and **Processing Settings** (Siril 1.4 or the built-in engine, with finishing recipes).

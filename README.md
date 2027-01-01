@@ -208,6 +208,8 @@ The launchers never update AstroFiler by themselves. To upgrade, back up `astrof
 
 📖 **See the Wiki for detailed installation instructions and troubleshooting.**
 
+**Moving from a source install to an installed build:** close the old AstroFiler and start the new one. With no database yet, it asks whether to **Install New** or **Migrate from Existing**; choose the second and select your old `astrofiler-gui` folder. The database and settings are copied and upgraded, and the old folder is not changed. Keep your image files where they are.
+
 ## 🎯 Usage Examples
 
 ### Basic Repository Management
