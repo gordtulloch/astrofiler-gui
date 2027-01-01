@@ -21,7 +21,6 @@ from astropy.io import fits
 from .. import __version__
 from ..core import get_master_calibration_path
 from ..core.utils import fits_image_data
-from ..credentials import ITELESCOPE_PASSWORD, get_ini_secret
 from ..models import fitsFile, fitsSession
 from ..paths import get_config_path
 
@@ -66,14 +65,6 @@ class SmartTelescopeManager:
                 'protocol': 'ftp',
                 'fits_path': 'Astronomy'  # DWARF stores FITS files in /Astronomy
             },
-            'iTelescope': {
-                'default_hostname': 'data.itelescope.net',
-                'default_username': '',  # To be configured by user
-                'default_password': '',  # To be configured by user
-                'protocol': 'ftps',  # FTP with TLS
-                'fits_path': '',  # Start scanning from root
-                'port': 21
-            },
             'Celestron Origin': {
                 'default_hostname': '192.168.1.208',  # Default IP on the Origin hotspot network
                 'default_username': None,  # Use None for anonymous FTP
@@ -81,22 +72,17 @@ class SmartTelescopeManager:
                 'protocol': 'ftp',  # Plain FTP (not FTPS)
                 'fits_path': 'RawData',  # Celestron Origin stores raw FITS in /RawData
                 'port': 21
+            },
+            'SFTP': {
+                # A remote observatory / data server over SSH. The host comes from the Download dialog;
+                # account, key, folder and host-key policy from Config > Smart Telescopes.
+                'default_hostname': '',
+                'default_username': None,
+                'default_password': None,
+                'protocol': 'sftp',
+                'fits_path': '/'
             }
         }
-    
-    def get_itelescope_credentials(self):
-        """Get iTelescope credentials from configuration file."""
-        try:
-            config = configparser.ConfigParser()
-            config.read(get_config_path())
-            
-            username = config.get('DEFAULT', 'itelescope_username', fallback='')
-            password = get_ini_secret(config, ITELESCOPE_PASSWORD)
-            
-            return username.strip(), password.strip()
-        except Exception as e:
-            logger.error(f"Error reading iTelescope credentials: {e}")
-            return '', ''
     
     def get_celestron_hostname(self):
         """Get Celestron Origin hostname from configuration file."""
@@ -199,11 +185,11 @@ class SmartTelescopeManager:
         config = self.supported_telescopes.get(telescope_type, {})
         protocol = config.get('protocol', 'smb')
 
-        # For iTelescope, bypass all network scanning and SMB checks
-        if telescope_type == 'iTelescope':
-            target = hostname or config.get('default_hostname')
-            logger.info(f"Using iTelescope hostname: {target}")
-            return target, None
+        # An SFTP server is addressed by name; there is nothing to scan for
+        if telescope_type == 'SFTP':
+            if not hostname:
+                return None, "Enter the SFTP server's hostname or IP address."
+            return hostname, None
 
         if protocol == 'smb' and not SMB_AVAILABLE:
             logger.error("SMB protocol not available. Install pysmb package.")
@@ -264,11 +250,7 @@ class SmartTelescopeManager:
             except Exception as e:
                 logger.debug(f"Default hostname {default_hostname} not reachable: {e}")
         
-        # Scan network for device (no reverse DNS lookups for SeeStar, skip entirely for iTelescope)
-        if telescope_type == 'iTelescope':
-            logger.error("iTelescope should have been handled above - network scanning not applicable")
-            return None, "iTelescope configuration error"
-            
+        # Scan network for device (no reverse DNS lookups for SeeStar)
         if not network_range:
             network_range = self.get_local_network()
             logger.debug(f"Using auto-detected network range: {network_range}")
@@ -333,10 +315,10 @@ class SmartTelescopeManager:
             return [], f"Unsupported telescope type: {telescope_type}"
         
         # Check protocol type
-        if config.get('protocol') == 'ftp':
+        if config.get('protocol') == 'sftp':
+            return self._get_fits_files_sftp(ip)
+        elif config.get('protocol') == 'ftp':
             return self._get_fits_files_ftp(telescope_type, ip, username, password)
-        elif config.get('protocol') == 'ftps':
-            return self._get_fits_files_ftps(telescope_type, ip, username, password)
         else:
             return self._get_fits_files_smb(telescope_type, ip, username, password)
     
@@ -453,47 +435,6 @@ class SmartTelescopeManager:
         except Exception as e:
             logger.error(f"FTP connection error to {ip}: {e}")
             return [], f"FTP connection error: {e}"
-    
-    def _get_fits_files_ftps(self, telescope_type, hostname, username=None, password=None):
-        """Get FITS files via FTPS protocol (iTelescope)."""
-        logger.info(f"Using FTPS connection for {telescope_type}")
-        
-        if not username or not password:
-            logger.error("Username and password required for iTelescope FTPS connection")
-            return [], "Username and password required for iTelescope FTPS connection"
-        
-        try:
-            # Create FTPS connection (FTP over TLS)
-            from ftplib import FTP_TLS
-            ftps = FTP_TLS()
-            logger.debug(f"Attempting FTPS connection to {hostname}:21...")
-            ftps.connect(hostname, 21, timeout=30)
-            
-            # Login with user credentials
-            ftps.login(username, password)
-            
-            # Switch to secure data connection
-            ftps.prot_p()
-            logger.info(f"Successfully connected to FTPS service at {hostname}")
-            
-            try:
-                # Get FITS files from iTelescope structure
-                start_time = time.time()
-                fits_files = self._get_fits_files_from_itelescope_ftps(ftps, hostname)
-                scan_time = time.time() - start_time
-                
-                ftps.quit()
-                logger.info(f"Found {len(fits_files)} FITS files in {scan_time:.2f} seconds")
-                return fits_files, None
-                
-            except Exception as e:
-                ftps.quit()
-                logger.error(f"Error accessing files on {hostname}: {e}")
-                return [], f"Error accessing files: {e}"
-                
-        except Exception as e:
-            logger.error(f"FTPS connection error to {hostname}: {e}")
-            return [], f"FTPS connection error: {e}"
     
     def _get_fits_files_from_path_smb(self, conn, share_name, target_path, telescope_type):
         """Get all FITS files from folders ending in '_sub' within the target path."""
@@ -870,112 +811,10 @@ class SmartTelescopeManager:
             logger.error(f"Error scanning Celestron folder {folder_path}: {e}")
 
     
-    def _get_fits_files_from_itelescope_ftps(self, ftps, hostname):
-        """Get all calibrated FITS files from iTelescope FTPS server."""
-        fits_files = []
-        
-        try:
-            # Start from root directory
-            ftps.cwd('/')
-            
-            # Recursively scan all directories for files starting with 'calibrated'
-            self._scan_itelescope_directory(ftps, '', fits_files, hostname)
-            
-        except Exception as e:
-            logger.error(f"Error scanning iTelescope directories: {e}")
-            
-        return fits_files
-    
-    def _scan_itelescope_directory(self, ftps, current_path, fits_files, hostname, max_depth=10, current_depth=0):
-        """Recursively scan iTelescope directory structure for calibrated files."""
-        if current_depth > max_depth:
-            logger.debug(f"Maximum depth reached at '{current_path}', stopping recursion")
-            return
-            
-        try:
-            # Change to the current directory
-            if current_path:
-                ftps.cwd('/')
-                ftps.cwd(current_path)
-            
-            # List files and directories
-            items = []
-            try:
-                ftps.retrlines('LIST', items.append)
-            except Exception as e:
-                logger.debug(f"Could not list directory {current_path}: {e}")
-                return
-            
-            for item_line in items:
-                # Parse FTP LIST output (Unix-style)
-                # Example: -rw-r--r--   1 user group      1234 Jan 01 12:00 filename.fits
-                parts = item_line.split()
-                if len(parts) < 9:
-                    continue
-                    
-                permissions = parts[0]
-                filename = ' '.join(parts[8:])  # Handle filenames with spaces
-                
-                # Skip hidden files and current/parent directory references
-                if filename.startswith('.'):
-                    continue
-                
-                item_path = f"{current_path}/{filename}" if current_path else filename
-                
-                if permissions.startswith('d'):
-                    # It's a directory
-                    if not current_path:
-                        # Root level - only scan directories that start with 'T' or 't'
-                        if filename.lower().startswith('t'):
-                            logger.debug(f"Scanning root telescope directory: {item_path}")
-                            self._scan_itelescope_directory(ftps, item_path, fits_files, hostname, max_depth, current_depth + 1)
-                        else:
-                            logger.debug(f"Skipping non-telescope root directory: {filename}")
-                    else:
-                        # Subfolder within telescope directory - scan all subdirectories
-                        logger.debug(f"Scanning telescope subdirectory: {item_path}")
-                        self._scan_itelescope_directory(ftps, item_path, fits_files, hostname, max_depth, current_depth + 1)
-                    
-                elif filename.lower().startswith('calibrated') and filename.lower().endswith('.fit.zip'):
-                    # It's a calibrated FIT zip file
-                    try:
-                        # Get file size
-                        if current_path:
-                            ftps.cwd('/')
-                            ftps.cwd(current_path)
-                        size = ftps.size(filename)
-                    except:
-                        size = 0
-                    
-                    # Extract date from LIST output if possible
-                    try:
-                        date_str = f"{parts[5]} {parts[6]} {parts[7]}"
-                    except:
-                        date_str = "Unknown"
-                    
-                    fits_files.append({
-                        "name": filename,
-                        "path": item_path,
-                        "size": size,
-                        "date": date_str,
-                        "share_name": "ftps_root",
-                        "folder_name": os.path.basename(current_path) if current_path else "root",
-                        "telescope_type": "iTelescope",
-                        "file_type": "calibrated_light_zip",
-                        "object": self._extract_object_from_filename(filename),
-                        "instrument": "iTelescope",
-                        "hostname": hostname
-                    })
-                    logger.debug(f"Found iTelescope calibrated file: {item_path}")
-                    
-        except Exception as e:
-            logger.error(f"Error scanning iTelescope directory {current_path}: {e}")
-    
     def _extract_object_from_filename(self, filename):
         """Extract object name from telescope filename if possible.
         
         Handles various filename patterns:
-        - iTelescope: removes 'calibrated' prefix and extracts first part
         - Celestron Origin: extracts first part of filename before underscore
         - Generic: returns first part of filename as object name
         """
@@ -1015,10 +854,10 @@ class SmartTelescopeManager:
             return False, f"Unsupported telescope type: {telescope_type}"
         
         # Check protocol type
-        if config.get('protocol') == 'ftp':
+        if config.get('protocol') == 'sftp':
+            return self._download_file_sftp(ip, file_info, local_path, progress_callback)
+        elif config.get('protocol') == 'ftp':
             return self._download_file_ftp(telescope_type, ip, file_info, local_path, progress_callback)
-        elif config.get('protocol') == 'ftps':
-            return self._download_file_ftps(telescope_type, ip, file_info, local_path, username, password, progress_callback)
         else:
             return self._download_file_smb(telescope_type, ip, file_info, local_path, username, password, progress_callback)
     
@@ -1166,57 +1005,6 @@ class SmartTelescopeManager:
             logger.error(f"FTP connection error during download of {file_name}: {e}")
             return False, f"FTP connection error: {e}"
     
-    def _download_file_ftps(self, telescope_type, hostname, file_info, local_path, username=None, password=None, progress_callback=None):
-        """Download file via FTPS protocol (iTelescope)."""
-        file_name = os.path.basename(file_info['path'])
-        
-        if not username or not password:
-            logger.error("Username and password required for iTelescope FTPS download")
-            return False, "Username and password required"
-        
-        try:
-            # Create FTPS connection
-            from ftplib import FTP_TLS
-            ftps = FTP_TLS()
-            ftps.connect(hostname, 21, timeout=30)
-            ftps.login(username, password)
-            ftps.prot_p()  # Switch to secure data connection
-            
-            try:
-                # Navigate to the directory containing the file
-                file_dir = os.path.dirname(file_info['path'])
-                if file_dir:
-                    ftps.cwd('/')
-                    ftps.cwd(file_dir)
-                
-                # Download the file with progress tracking
-                total_size = file_info.get('size', 0)
-                downloaded = 0
-                
-                def progress_handler(data):
-                    nonlocal downloaded
-                    downloaded += len(data)
-                    if progress_callback and total_size > 0:
-                        progress = int((downloaded / total_size) * 100)
-                        progress_callback(f"Downloading {file_name}: {progress}%")
-                    local_file.write(data)
-                
-                with open(local_path, 'wb') as local_file:
-                    ftps.retrbinary(f'RETR {file_name}', progress_handler)
-                
-                ftps.quit()
-                logger.info(f"Successfully downloaded {file_name} to {local_path}")
-                return True, None
-                
-            except Exception as e:
-                ftps.quit()
-                logger.error(f"Error downloading {file_name}: {e}")
-                return False, f"Error downloading file: {e}"
-                
-        except Exception as e:
-            logger.error(f"FTPS connection error during download of {file_name}: {e}")
-            return False, f"FTPS connection error: {e}"
-    
     def format_file_size(self, size_bytes):
         """Format file size in human readable format."""
         if size_bytes == 0:
@@ -1230,8 +1018,54 @@ class SmartTelescopeManager:
         
         return f"{size_bytes:.1f} {size_names[i]}"
     
+    # --- SFTP ----------------------------------------------------------------
+
+    @staticmethod
+    def _open_sftp(host):
+        """A connected SftpSession to *host* using the Config > Smart Telescopes SFTP settings."""
+        from ..credentials import get_sftp_settings
+        from .sftp import SftpSession
+        s = get_sftp_settings()
+        return SftpSession(host, s['username'], s['password'], s['key_path'], s['port'], s['strict_host_keys'])
+
+    def _get_fits_files_sftp(self, host):
+        """Every FITS file under the configured remote folder of an SFTP server."""
+        from ..credentials import get_sftp_settings
+        try:
+            with self._open_sftp(host) as session:
+                return session.list_fits(get_sftp_settings()['remote_path']), None
+        except Exception as e:
+            logger.warning(f"SFTP listing on {host} failed", exc_info=True)
+            return [], f"SFTP error: {e}"
+
+    def _download_file_sftp(self, host, file_info, local_path, progress_callback=None):
+        from .sftp import SftpDownloadCancelled
+        try:
+            with self._open_sftp(host) as session:
+                session.get(
+                    file_info['path'], local_path,
+                    (lambda done, total: progress_callback(done)) if progress_callback else None)
+            return True, None
+        except SftpDownloadCancelled:
+            return False, "Download cancelled"
+        except Exception as e:
+            logger.warning(f"SFTP download of {file_info.get('name')} from {host} failed", exc_info=True)
+            return False, f"SFTP error: {e}"
+
+    def _delete_file_sftp(self, host, file_info):
+        try:
+            with self._open_sftp(host) as session:
+                session.remove(file_info['path'])
+            return True, None
+        except Exception as e:
+            logger.warning(f"SFTP delete of {file_info.get('name')} on {host} failed", exc_info=True)
+            return False, f"SFTP error: {e}"
+
     def delete_file(self, telescope_type, ip, file_info):
         """Delete a file from the telescope."""
+        if telescope_type == 'SFTP':
+            return self._delete_file_sftp(ip, file_info)
+
         if not SMB_AVAILABLE:
             return False, "SMB library not available"
         

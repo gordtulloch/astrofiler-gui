@@ -1,11 +1,11 @@
-"""Tests for astrofiler.credentials: the iTelescope password must not live in astrofiler.ini."""
+"""Tests for astrofiler.credentials: the SFTP password must not live in astrofiler.ini."""
 
 import configparser
 
 import pytest
 
 from astrofiler import credentials
-from astrofiler.credentials import ITELESCOPE_PASSWORD, get_ini_secret, store_ini_secret
+from astrofiler.credentials import SFTP_PASSWORD, get_ini_secret, store_ini_secret
 
 keyring = pytest.importorskip("keyring")
 from keyring.backend import KeyringBackend
@@ -60,59 +60,59 @@ def _config(text=""):
 
 
 def test_store_puts_password_in_keyring_not_in_config(memory_keyring):
-    cfg = _config("itelescope_password = old\n")
+    cfg = _config("sftp_password = old\n")
 
-    assert store_ini_secret(cfg, ITELESCOPE_PASSWORD, "  s3cret  ") is True
+    assert store_ini_secret(cfg, SFTP_PASSWORD, "  s3cret  ") is True
 
-    assert memory_keyring.data[("AstroFiler", ITELESCOPE_PASSWORD)] == "s3cret"
-    assert not cfg.has_option("DEFAULT", ITELESCOPE_PASSWORD)  # so the widget never writes it to disk
+    assert memory_keyring.data[("AstroFiler", SFTP_PASSWORD)] == "s3cret"
+    assert not cfg.has_option("DEFAULT", SFTP_PASSWORD)  # so the widget never writes it to disk
 
 
 def test_get_reads_from_keyring(memory_keyring):
-    memory_keyring.data[("AstroFiler", ITELESCOPE_PASSWORD)] = "from-keyring"
+    memory_keyring.data[("AstroFiler", SFTP_PASSWORD)] = "from-keyring"
 
-    assert get_ini_secret(_config(), ITELESCOPE_PASSWORD) == "from-keyring"
+    assert get_ini_secret(_config(), SFTP_PASSWORD) == "from-keyring"
 
 
 def test_legacy_plaintext_password_is_migrated_and_scrubbed_from_the_file(memory_keyring, tmp_path):
     ini = tmp_path / "astrofiler.ini"
     ini.write_text(
-        "[DEFAULT]\n# my settings\nitelescope_username = alice\nitelescope_password = hunter2\ntheme = dark\n",
+        "[DEFAULT]\n# my settings\nsftp_username = alice\nsftp_password = hunter2\ntheme = dark\n",
         encoding="utf-8",
     )
     cfg = configparser.ConfigParser()
     cfg.read(ini)
 
-    assert get_ini_secret(cfg, ITELESCOPE_PASSWORD, config_path=str(ini)) == "hunter2"
+    assert get_ini_secret(cfg, SFTP_PASSWORD, config_path=str(ini)) == "hunter2"
 
-    assert memory_keyring.data[("AstroFiler", ITELESCOPE_PASSWORD)] == "hunter2"
+    assert memory_keyring.data[("AstroFiler", SFTP_PASSWORD)] == "hunter2"
     text = ini.read_text(encoding="utf-8")
-    assert "hunter2" not in text and "itelescope_password" not in text
+    assert "hunter2" not in text and "sftp_password" not in text
     # everything else, including comments, is untouched
-    assert "# my settings" in text and "itelescope_username = alice" in text and "theme = dark" in text
+    assert "# my settings" in text and "sftp_username = alice" in text and "theme = dark" in text
 
 
 def test_leftover_plaintext_copy_is_removed_when_keyring_already_has_the_password(memory_keyring, tmp_path):
-    memory_keyring.data[("AstroFiler", ITELESCOPE_PASSWORD)] = "current"
+    memory_keyring.data[("AstroFiler", SFTP_PASSWORD)] = "current"
     ini = tmp_path / "astrofiler.ini"
-    ini.write_text("[DEFAULT]\nitelescope_password = stale\n", encoding="utf-8")
+    ini.write_text("[DEFAULT]\nsftp_password = stale\n", encoding="utf-8")
     cfg = configparser.ConfigParser()
     cfg.read(ini)
 
-    assert get_ini_secret(cfg, ITELESCOPE_PASSWORD, config_path=str(ini)) == "current"
+    assert get_ini_secret(cfg, SFTP_PASSWORD, config_path=str(ini)) == "current"
     assert "stale" not in ini.read_text(encoding="utf-8")
 
 
 def test_empty_password_clears_the_keyring(memory_keyring):
-    memory_keyring.data[("AstroFiler", ITELESCOPE_PASSWORD)] = "x"
+    memory_keyring.data[("AstroFiler", SFTP_PASSWORD)] = "x"
 
-    assert store_ini_secret(_config(), ITELESCOPE_PASSWORD, "") is True
+    assert store_ini_secret(_config(), SFTP_PASSWORD, "") is True
 
-    assert ("AstroFiler", ITELESCOPE_PASSWORD) not in memory_keyring.data
+    assert ("AstroFiler", SFTP_PASSWORD) not in memory_keyring.data
 
 
 def test_clearing_when_nothing_is_stored_does_not_fail(memory_keyring):
-    assert store_ini_secret(_config(), ITELESCOPE_PASSWORD, "") is True
+    assert store_ini_secret(_config(), SFTP_PASSWORD, "") is True
 
 
 def test_without_a_keyring_the_ini_file_is_still_used(monkeypatch, caplog):
@@ -120,10 +120,10 @@ def test_without_a_keyring_the_ini_file_is_still_used(monkeypatch, caplog):
     cfg = _config()
 
     with caplog.at_level("WARNING"):
-        assert store_ini_secret(cfg, ITELESCOPE_PASSWORD, "pw") is False
+        assert store_ini_secret(cfg, SFTP_PASSWORD, "pw") is False
 
-    assert cfg.get("DEFAULT", ITELESCOPE_PASSWORD) == "pw"  # falls back to plain text, as before
-    assert get_ini_secret(cfg, ITELESCOPE_PASSWORD) == "pw"
+    assert cfg.get("DEFAULT", SFTP_PASSWORD) == "pw"  # falls back to plain text, as before
+    assert get_ini_secret(cfg, SFTP_PASSWORD) == "pw"
     assert "plain text" in caplog.text
 
 
@@ -133,8 +133,8 @@ def test_a_failing_keyring_falls_back_to_the_ini_file(monkeypatch):
     keyring.set_keyring(BrokenKeyring())
     try:
         cfg = _config()
-        assert store_ini_secret(cfg, ITELESCOPE_PASSWORD, "pw") is False
-        assert cfg.get("DEFAULT", ITELESCOPE_PASSWORD) == "pw"
+        assert store_ini_secret(cfg, SFTP_PASSWORD, "pw") is False
+        assert cfg.get("DEFAULT", SFTP_PASSWORD) == "pw"
     finally:
         keyring.set_keyring(previous)
 
@@ -151,18 +151,13 @@ def test_fail_backend_counts_as_unavailable(monkeypatch):
         keyring.set_keyring(previous)
 
 
-def test_telescope_manager_reads_password_from_keyring_and_scrubs_the_ini(memory_keyring, tmp_path, monkeypatch):
+def test_sftp_settings_read_password_from_keyring_and_scrub_the_ini(memory_keyring, tmp_path):
     """End to end through the code path the download dialog and CLI use."""
-    from astrofiler.services.telescope import SmartTelescopeManager
+    ini = tmp_path / "astrofiler.ini"
+    ini.write_text("[DEFAULT]\nsftp_username = alice\nsftp_password = hunter2\n", encoding="utf-8")
 
-    home = tmp_path / "home"
-    home.mkdir()
-    ini = home / "astrofiler.ini"
-    ini.write_text("[DEFAULT]\nitelescope_username = alice\nitelescope_password = hunter2\n", encoding="utf-8")
-    monkeypatch.setenv("ASTROFILER_HOME", str(home))
+    settings = credentials.get_sftp_settings(str(ini))
 
-    assert SmartTelescopeManager().get_itelescope_credentials() == ("alice", "hunter2")
-
+    assert (settings["username"], settings["password"]) == ("alice", "hunter2")
     assert "hunter2" not in ini.read_text(encoding="utf-8")
-    # second call comes from the keyring
-    assert SmartTelescopeManager().get_itelescope_credentials() == ("alice", "hunter2")
+    assert credentials.get_sftp_settings(str(ini))["password"] == "hunter2"  # now from the keyring

@@ -41,7 +41,8 @@ dependencies = [
     "lz4>=3.0.0",
     "reproject>=0.12",
     "astroalign",  # used by master_manager for light-frame alignment
-    "keyring>=24",  # system credential store for the iTelescope password
+    "keyring>=24",  # system credential store for the SFTP password
+    "paramiko>=3.0",  # SFTP downloads
 ]
 
 [project.optional-dependencies]

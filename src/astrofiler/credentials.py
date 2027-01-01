@@ -1,4 +1,4 @@
-"""Storage for secrets (currently the iTelescope password).
+"""Storage for secrets (currently the SFTP password) and the SFTP settings.
 
 Secrets are kept in the operating system's credential store via the ``keyring``
 package (Windows Credential Manager, macOS Keychain, Secret Service/KWallet on
@@ -16,6 +16,7 @@ Linux) instead of as plain text in ``astrofiler.ini``.
 
 from __future__ import annotations
 
+import configparser
 import logging
 import os
 import re
@@ -28,7 +29,7 @@ from .paths import get_config_path
 logger = logging.getLogger(__name__)
 
 SERVICE_NAME = "AstroFiler"
-ITELESCOPE_PASSWORD = "itelescope_password"
+SFTP_PASSWORD = "sftp_password"
 
 _warned_no_keyring = False
 
@@ -60,7 +61,7 @@ def _warn_no_keyring_once() -> None:
     if not _warned_no_keyring:
         _warned_no_keyring = True
         logger.warning(
-            "No system keyring is available; the iTelescope password is stored in plain text in "
+            "No system keyring is available; the SFTP password is stored in plain text in "
             "astrofiler.ini. Install the 'keyring' package (and a backend such as Secret Service on "
             "Linux) to store it securely."
         )
@@ -153,3 +154,20 @@ def store_ini_secret(config, option: str, value: str) -> bool:
         _warn_no_keyring_once()
     config.set("DEFAULT", option, value)
     return False
+
+
+def get_sftp_settings(config_path: str | None = None) -> dict:
+    """The SFTP server's connection settings (Config > Smart Telescopes)."""
+    path = config_path or str(get_config_path())
+    config = configparser.ConfigParser()
+    config.read(path)
+    port_text = config.get("DEFAULT", "sftp_port", fallback="22").strip()
+    return {
+        "username": config.get("DEFAULT", "sftp_username", fallback="").strip(),
+        "password": get_ini_secret(config, SFTP_PASSWORD, config_path=path),
+        "key_path": config.get("DEFAULT", "sftp_key_path", fallback="").strip(),
+        "remote_path": config.get("DEFAULT", "sftp_remote_path", fallback="/").strip() or "/",
+        "port": int(port_text) if port_text.isdigit() else 22,
+        "strict_host_keys": config.get("DEFAULT", "sftp_strict_host_keys", fallback="False").strip().lower()
+        in ("true", "1", "yes", "on"),
+    }

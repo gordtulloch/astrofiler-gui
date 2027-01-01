@@ -53,7 +53,6 @@ class TelescopeDownloadWorker(QThread):
             with fits.open(fits_path, mode='update') as hdul:
                 header = hdul[0].header
                 
-                # For iTelescope, preserve the original OBJECT header and don't modify it
                 if "seestar" in telescope_type.lower():
                     # Extract OBJECT from folder name (strip _sub or _mosaic_sub suffix)
                     object_name = folder_name
@@ -142,8 +141,8 @@ class TelescopeDownloadWorker(QThread):
             
             if self.telescope_type in ["SeeStar", "StellarMate"]:
                 protocol_info = "SMB"
-            elif self.telescope_type == "iTelescope":
-                protocol_info = "FTPS"
+            elif self.telescope_type == "SFTP":
+                protocol_info = "SFTP"
             else:
                 protocol_info = "FTP"
             self.progress_updated.emit(f"Scanning network for {self.telescope_type} telescope ({protocol_info})...")
@@ -176,15 +175,8 @@ class TelescopeDownloadWorker(QThread):
             logger.info("Scanning for FITS files...")
             self.progress_percent_updated.emit(20)
             
-            # Get credentials for iTelescope if needed
             self.username = None
             self.password = None
-            if self.telescope_type == "iTelescope":
-                self.username, self.password = smart_telescope_manager.get_itelescope_credentials()
-                if not self.username or not self.password:
-                    self.error_occurred.emit("iTelescope credentials not configured. Please configure in Config → Smart Telescopes tab.")
-                    logger.error("iTelescope credentials not configured")
-                    return
             
             fits_files, error = smart_telescope_manager.get_fits_files(self.telescope_type, ip, self.username, self.password)
             
@@ -228,13 +220,9 @@ class TelescopeDownloadWorker(QThread):
                 # Create local file path
                 folder_name = file_info.get('folder_name', 'unknown')
                 
-                # For iTelescope, store files directly in target directory without preserving folder structure
-                if self.telescope_type == 'iTelescope':
-                    local_path = os.path.join(self.target_directory, file_name)
-                else:
-                    # For other telescopes, maintain folder structure
-                    local_dir = os.path.join(self.target_directory, folder_name)
-                    local_path = os.path.join(local_dir, file_name)
+                # Keep the telescope's folder structure
+                local_dir = os.path.join(self.target_directory, folder_name)
+                local_path = os.path.join(local_dir, file_name)
                 
                 # Download the file
                 success, error = smart_telescope_manager.download_file(
@@ -353,8 +341,8 @@ class SmartTelescopeDownloadDialog(QDialog):
         self.telescope_list.addItem("SeeStar")
         self.telescope_list.addItem("StellarMate")
         self.telescope_list.addItem("DWARF 3")
-        self.telescope_list.addItem("iTelescope")
         self.telescope_list.addItem("Celestron Origin")
+        self.telescope_list.addItem("SFTP")
         self.telescope_list.setCurrentRow(0)
         self.telescope_list.setMaximumHeight(100)
         
@@ -464,8 +452,9 @@ class SmartTelescopeDownloadDialog(QDialog):
                 self.hostname_edit.setText("stellarmate.local")
             elif telescope_type == "DWARF 3":
                 self.hostname_edit.setText("dwarf.local")
-            elif telescope_type == "iTelescope":
-                self.hostname_edit.setText("data.itelescope.net")
+            elif telescope_type == "SFTP":
+                self.hostname_edit.setText("")  # the server's name or IP; account is in Config
+                self.hostname_edit.setPlaceholderText("SFTP server hostname or IP")
             elif telescope_type == "Celestron Origin":
                 # Load hostname from config if available
                 hostname = smart_telescope_manager.get_celestron_hostname()

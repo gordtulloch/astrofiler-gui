@@ -20,8 +20,8 @@ from PySide6.QtWidgets import (
 )
 
 from ..credentials import (
-    ITELESCOPE_PASSWORD,
-    get_ini_secret,
+    SFTP_PASSWORD,
+    get_sftp_settings,
     protect_config_file,
     store_ini_secret,
 )
@@ -420,37 +420,35 @@ class ConfigWidget(QWidget):
         self.tab_widget.addTab(calibration_tab, "Calibration")
 
     def create_smart_telescopes_tab(self):
-        """Create the Smart Telescopes tab with iTelescope and Celestron Origin Configuration."""
+        """Create the Smart Telescopes tab with Celestron Origin and SFTP configuration."""
         smart_telescopes_tab = QWidget()
         layout = QVBoxLayout(smart_telescopes_tab)
 
-        # iTelescope settings group
-        itelescope_group = QGroupBox("iTelescope Configuration")
-        itelescope_layout = QFormLayout(itelescope_group)
-
-        # iTelescope Username
-        self.itelescope_username = QLineEdit()
-        self.itelescope_username.setPlaceholderText("Your iTelescope username")
-        self.itelescope_username.setToolTip(
-            "Username for your iTelescope account.\n\n"
-            "This is required to connect to data.itelescope.net via FTPS\n"
-            "and download calibrated files from your iTelescope sessions."
-        )
-
-        # iTelescope Password
-        self.itelescope_password = QLineEdit()
-        self.itelescope_password.setPlaceholderText("Your iTelescope password")
-        self.itelescope_password.setEchoMode(QLineEdit.Password)
-        self.itelescope_password.setToolTip(
-            "Password for your iTelescope account.\n\n"
-            "This is securely stored and used for FTPS authentication\n"
-            "to download calibrated files from iTelescope."
-        )
-
-        itelescope_layout.addRow("Username:", self.itelescope_username)
-        itelescope_layout.addRow("Password:", self.itelescope_password)
-
-        layout.addWidget(itelescope_group)
+        # SFTP server settings group
+        sftp_group = QGroupBox("SFTP Server Configuration")
+        sftp_layout = QFormLayout(sftp_group)
+        self.sftp_username = QLineEdit()
+        self.sftp_password = QLineEdit()
+        self.sftp_password.setEchoMode(QLineEdit.Password)
+        self.sftp_password.setToolTip("Stored in the OS keychain, not in astrofiler.ini.")
+        self.sftp_key_path = QLineEdit()
+        self.sftp_key_path.setPlaceholderText("Optional private key file")
+        self.sftp_remote_path = QLineEdit("/")
+        self.sftp_remote_path.setToolTip("Remote folder searched (recursively) for FITS files.")
+        self.sftp_port = QSpinBox()
+        self.sftp_port.setRange(1, 65535)
+        self.sftp_port.setValue(22)
+        self.sftp_strict_host_keys = QCheckBox("Reject servers whose host key is not in known_hosts")
+        self.sftp_strict_host_keys.setToolTip(
+            "Off: an unknown host key is accepted and its fingerprint logged (fine on a LAN).\n"
+            "On: refuse unknown servers - use this for anything reachable over the internet.")
+        sftp_layout.addRow("Username:", self.sftp_username)
+        sftp_layout.addRow("Password:", self.sftp_password)
+        sftp_layout.addRow("Key file:", self.sftp_key_path)
+        sftp_layout.addRow("Remote folder:", self.sftp_remote_path)
+        sftp_layout.addRow("Port:", self.sftp_port)
+        sftp_layout.addRow("", self.sftp_strict_host_keys)
+        layout.addWidget(sftp_group)
         
         # Celestron Origin settings group
         celestron_group = QGroupBox("Celestron Origin Configuration")
@@ -522,10 +520,17 @@ class ConfigWidget(QWidget):
             config.set('DEFAULT', 'pysiril_debug_logging', str(self.pysiril_debug_logging.isChecked()))
             config.set('DEFAULT', 'frame_processing_method', self.frame_processing_method.currentText())
             
-            # iTelescope settings
-            config.set('DEFAULT', 'itelescope_username', self.itelescope_username.text().strip())
-            # The password goes to the system keyring when available (not into astrofiler.ini)
-            store_ini_secret(config, ITELESCOPE_PASSWORD, self.itelescope_password.text())
+            # iTelescope downloading is gone; don't leave its settings behind
+            config.remove_option('DEFAULT', 'itelescope_username')
+            config.remove_option('DEFAULT', 'itelescope_password')
+
+            # SFTP settings (password in the keychain)
+            config.set('DEFAULT', 'sftp_username', self.sftp_username.text().strip())
+            store_ini_secret(config, SFTP_PASSWORD, self.sftp_password.text())
+            config.set('DEFAULT', 'sftp_key_path', self.sftp_key_path.text().strip())
+            config.set('DEFAULT', 'sftp_remote_path', self.sftp_remote_path.text().strip() or '/')
+            config.set('DEFAULT', 'sftp_port', str(self.sftp_port.value()))
+            config.set('DEFAULT', 'sftp_strict_host_keys', str(self.sftp_strict_host_keys.isChecked()))
             
             # Celestron Origin settings
             config.set('DEFAULT', 'celestron_hostname', self.celestron_hostname.text().strip())
@@ -696,12 +701,14 @@ class ConfigWidget(QWidget):
                 if index >= 0:
                     self.frame_processing_method.setCurrentIndex(index)
             
-            # Load iTelescope settings
-            if config.has_option('DEFAULT', 'itelescope_username'):
-                itelescope_username = config.get('DEFAULT', 'itelescope_username')
-                self.itelescope_username.setText(itelescope_username)
-            
-            self.itelescope_password.setText(get_ini_secret(config, ITELESCOPE_PASSWORD))
+            # Load SFTP settings
+            sftp = get_sftp_settings()
+            self.sftp_username.setText(sftp['username'])
+            self.sftp_password.setText(sftp['password'])
+            self.sftp_key_path.setText(sftp['key_path'])
+            self.sftp_remote_path.setText(sftp['remote_path'])
+            self.sftp_port.setValue(sftp['port'])
+            self.sftp_strict_host_keys.setChecked(sftp['strict_host_keys'])
             
             # Load Celestron Origin settings
             if config.has_option('DEFAULT', 'celestron_hostname'):
@@ -768,9 +775,13 @@ class ConfigWidget(QWidget):
         self.pysiril_stack_timeout.setValue(300)
         self.pysiril_debug_logging.setChecked(True)
         
-        # iTelescope defaults
-        self.itelescope_username.setText("")
-        self.itelescope_password.setText("")
+        # SFTP defaults
+        self.sftp_username.setText("")
+        self.sftp_password.setText("")
+        self.sftp_key_path.setText("")
+        self.sftp_remote_path.setText("/")
+        self.sftp_port.setValue(22)
+        self.sftp_strict_host_keys.setChecked(False)
         
         # FITS compression defaults
         self.compress_fits.setChecked(False)

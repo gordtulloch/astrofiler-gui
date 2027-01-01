@@ -3,7 +3,7 @@
 Download.py - Command line utility to download files from smart telescopes
 
 This script connects to smart telescopes and downloads FITS files to the incoming folder.
-Supports SeeStar, StellarMate, and iTelescope with their respective protocols (SMB/FTPS).
+Supports SeeStar, StellarMate, with their respective protocols (SMB/FTP).
 
 Usage:
     python Download.py [options]
@@ -12,12 +12,10 @@ Options:
     -h, --help              Show this help message and exit
     -v, --verbose           Enable verbose logging
     -c, --config            Path to configuration file (default: astrofiler.ini in the AstroFiler app directory)
-    -t, --telescope TYPE    Telescope type: SeeStar, StellarMate, iTelescope
+    -t, --telescope TYPE    Telescope type: SeeStar, StellarMate, DWARF 3
     -H, --hostname HOST     Hostname or IP address of telescope
     -n, --network RANGE     Network range to scan (e.g., 192.168.1.0/24)
     -d, --destination DIR   Download destination folder
-    -u, --username USER     Username for telescope connection (iTelescope)
-    -p, --password PASS     Password for telescope connection (iTelescope)
     --delete                Delete files from telescope after download
     --dry-run               Show what would be downloaded without downloading
 
@@ -25,7 +23,6 @@ Telescope Types:
     SeeStar     - SeeStar S50 smart telescope (SMB protocol)
     StellarMate - StellarMate device (SMB protocol)  
     DWARF 3     - DWARF 3 smart telescope (FTP protocol)
-    iTelescope  - iTelescope network (FTPS protocol)
 
 Examples:
     # Download from SeeStar with auto-discovery
@@ -33,9 +30,6 @@ Examples:
     
     # Download from DWARF 3 at default IP
     python Download.py -t "DWARF 3" -v
-    
-    # Download from specific iTelescope with credentials
-    python Download.py -t iTelescope -u username -p password
     
     # Download from StellarMate at specific IP
     python Download.py -t StellarMate -H 192.168.1.100
@@ -58,7 +52,6 @@ src_path = os.path.join(project_root, 'src')
 if src_path in sys.path:
     sys.path.remove(src_path)
 sys.path.insert(0, src_path)
-from astrofiler.credentials import ITELESCOPE_PASSWORD, get_ini_secret
 from astrofiler.paths import DEFAULT_CONFIG_PATH, get_log_path
 
 
@@ -223,18 +216,6 @@ def download_files(telescope_type, hostname, network, destination, username=None
     
     logger.info(f"Found {telescope_type} telescope at {ip}")
     
-    # Get credentials for iTelescope if not provided
-    if telescope_type == "iTelescope":
-        if not username or not password:
-            logger.info("Getting iTelescope credentials from configuration...")
-            cred_username, cred_password = manager.get_itelescope_credentials()
-            username = username or cred_username
-            password = password or cred_password
-            
-            if not username or not password:
-                logger.error("iTelescope credentials required. Use -u and -p options or configure in astrofiler.ini")
-                return False
-    
     # Get file list
     logger.info("Scanning for FITS files...")
     fits_files, error = manager.get_fits_files(telescope_type, ip, username, password)
@@ -268,14 +249,11 @@ def download_files(telescope_type, hostname, network, destination, username=None
         file_name = file_info['name']
         logger.info(f"Downloading {i}/{len(fits_files)}: {file_name}")
         
-        # Create local file path (directly in destination for iTelescope, preserve structure for others)
-        if telescope_type == 'iTelescope':
-            local_path = os.path.join(destination, file_name)
-        else:
-            folder_name = file_info.get('folder_name', 'unknown')
-            local_dir = os.path.join(destination, folder_name)
-            os.makedirs(local_dir, exist_ok=True)
-            local_path = os.path.join(local_dir, file_name)
+        # Keep the telescope's folder structure
+        folder_name = file_info.get('folder_name', 'unknown')
+        local_dir = os.path.join(destination, folder_name)
+        os.makedirs(local_dir, exist_ok=True)
+        local_path = os.path.join(local_dir, file_name)
         
         # Download file
         success, error = manager.download_file(telescope_type, ip, file_info, local_path, username, password)
@@ -361,7 +339,7 @@ def main():
     parser.add_argument('-c', '--config', default=DEFAULT_CONFIG_PATH,
                         help='Path to configuration file (default: astrofiler.ini in the AstroFiler app directory)')
     parser.add_argument('-t', '--telescope', required=True,
-                        choices=['SeeStar', 'StellarMate', 'DWARF 3', 'iTelescope'],
+                        choices=['SeeStar', 'StellarMate', 'DWARF 3'],
                         help='Telescope type')
     parser.add_argument('-H', '--hostname',
                         help='Hostname or IP address of telescope')
@@ -369,10 +347,6 @@ def main():
                         help='Network range to scan (e.g., 192.168.1.0/24)')
     parser.add_argument('-d', '--destination',
                         help='Download destination folder')
-    parser.add_argument('-u', '--username',
-                        help='Username for telescope connection (iTelescope)')
-    parser.add_argument('-p', '--password',
-                        help='Password for telescope connection (iTelescope)')
     parser.add_argument('--delete', action='store_true',
                         help='Delete files from telescope after download')
     parser.add_argument('--dry-run', action='store_true',
@@ -393,28 +367,12 @@ def main():
         destination = get_destination_folder(config, args.destination)
         logger.info(f"Destination folder: {destination}")
         
-        # Validate iTelescope requirements
-        if args.telescope == 'iTelescope' and not args.dry_run:
-            if not args.username and not args.password:
-                # Check if credentials are in config
-                try:
-                    config_username = config.get('DEFAULT', 'itelescope_username', fallback='')
-                    config_password = get_ini_secret(config, ITELESCOPE_PASSWORD, config_path=args.config)
-                    if not config_username or not config_password:
-                        logger.error("iTelescope requires credentials. Use -u/-p options or configure in astrofiler.ini")
-                        return 1
-                except Exception:
-                    logger.error("iTelescope requires credentials. Use -u/-p options or configure in astrofiler.ini")
-                    return 1
-        
         # Download files
         success = download_files(
             telescope_type=args.telescope,
             hostname=args.hostname,
             network=args.network,
             destination=destination,
-            username=args.username,
-            password=args.password,
             delete_files=args.delete,
             dry_run=args.dry_run
         )
