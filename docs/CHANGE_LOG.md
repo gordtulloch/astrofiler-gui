@@ -1,5 +1,26 @@
 # AstroFiler Change Log
 
+## Version 1.3.0 (unreleased)
+
+- **Installer builds from 1.2.4 adapted to the 1.3.0 layout**: migrations, stylesheets and images are bundled from inside the package, builds use Python 3.12, and installed apps keep their data in the same folder as before.
+
+## Version 1.2.4
+
+### New Features
+
+- **CI/CD installers**: `.github/workflows/release.yml` runs the tests, then freezes AstroFiler with PyInstaller on native runners and builds a Windows installer (`.exe`, Inno Setup), macOS disk images (`.dmg`, arm64 and x86_64) and Linux AppImages (x86_64 and aarch64). Pushing a `v*` tag attaches them to a GitHub release. Build scripts live in `packaging/`
+- **Frozen-app launcher**: installed builds run from a per-user data folder (`%APPDATA%\AstroFiler`, `~/Library/Application Support/AstroFiler`, `~/.local/share/AstroFiler`) holding the database, `astrofiler.ini` and log, since the install folder is not writable. The launcher also provides `--selftest <file>`, which CI uses to verify the bundle
+
+### Bug Fixes
+
+- **Installed app failed to start** (`No module named 'astrofiler.types'`): the launcher bundled a lone `src/astrofiler/__init__.py` that shadowed the real package. It is no longer bundled; the version is read from the package when frozen, and the self-test now checks for the shadow folder. The Windows installer also deletes the previous `_internal` folder before copying, so upgrading over an earlier build no longer leaves the stale shadow folder behind
+
+- **Installed app closed right after the splash** (`No module named 'setup_path'`): the helper is now bundled, and the self-test imports every `astrofiler` module so a missing one fails the build instead of the user's start-up
+
+### Other
+
+- Version bump to 1.2.4
+
 ## Version 1.2.3
 
 ### New Features

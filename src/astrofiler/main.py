@@ -61,6 +61,9 @@ def _configure_logging() -> None:
 
 def _read_version() -> str:
     """Read AstroFiler version without importing the full package."""
+    if getattr(sys, 'frozen', False):  # no __init__.py on disk to read
+        from astrofiler import __version__
+        return __version__
     init_path = _PACKAGE_DIR / '__init__.py'
     try:
         content = init_path.read_text(encoding='utf-8')

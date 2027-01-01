@@ -83,6 +83,7 @@ class FileProcessor:
         moveFiles: bool = False,
         destination_folder: Optional[str] = None,
         precount: bool = False,
+        master_callback=None,
     ) -> List[str]:
         """Scan a folder for existing master calibration FITS files and register them.
 
@@ -90,8 +91,10 @@ class FileProcessor:
         'DARK'/'FLAT'/'BIAS' (case-insensitive).
 
         Args:
-            progress_callback: Optional callback(current, total, filename) -> bool.
-                If it returns False, scanning stops.
+            progress_callback: Optional callback(current, total, filename) -> bool,
+                called for every file examined. If it returns False, scanning stops.
+            master_callback: Optional callback(filename), called only when a file is
+                identified as a master and is about to be registered.
             source_folder: Folder to scan; defaults to configured sourceFolder.
 
         Returns:
@@ -142,6 +145,18 @@ class FileProcessor:
                 try:
                     candidate_path = file_path
                     cleanup_source_path = None
+
+                    # Cheap pre-check: astropy reads .fits/.gz/.fz headers directly, so
+                    # non-masters are rejected without decompressing/extracting anything.
+                    try:
+                        pre_imagetyp = str(fits.getheader(file_path, 0).get('IMAGETYP', '')).upper()
+                        if 'MASTER' not in pre_imagetyp or not any(
+                            token in pre_imagetyp for token in ('DARK', 'FLAT', 'BIAS')
+                        ):
+                            continue
+                    except Exception:
+                        pass  # Not directly readable (e.g. zip/xisf); fall through to full processing
+
                     if self.format_processor.can_process(candidate_path):
                         candidate_path = self.format_processor.process_file(candidate_path)
                         # For externally compressed FITS (e.g. .fits.gz), remove the source
@@ -157,6 +172,12 @@ class FileProcessor:
                         continue
                     if not any(token in imagetyp for token in ('DARK', 'FLAT', 'BIAS')):
                         continue
+
+                    if master_callback:
+                        try:
+                            master_callback(file_path)
+                        except Exception:
+                            pass
 
                     final_path = candidate_path
                     if moveFiles and dest_root:
@@ -263,7 +284,7 @@ class FileProcessor:
         try:
             # Import here to avoid circular imports
             try:
-                from ..models import Masters
+                from ..models import Masters, fitsFile as FitsFileModel
             except ImportError:
                 raise DatabaseError(
                     "Masters table not available yet. Run migrations to create Masters table.",
@@ -296,10 +317,17 @@ class FileProcessor:
                     file_path=file_path
                 )
             
+            # Normalize Seestar telescope and instrument metadata
+            norm_telescope, norm_instrument = FitsFileModel.normalize_seestar_metadata(
+                hdr.get('TELESCOP', 'Unknown'),
+                hdr.get('INSTRUME', 'Unknown'),
+                hdr.get('FOCALLEN', 0)
+            )
+
             # Extract session data from header
             session_data = {
-                'telescope': hdr.get('TELESCOP', 'Unknown'),
-                'instrument': hdr.get('INSTRUME', 'Unknown'),
+                'telescope': norm_telescope,
+                'instrument': norm_instrument,
                 'binning_x': str(hdr.get('XBINNING', '1')),
                 'binning_y': str(hdr.get('YBINNING', '1')),
                 'ccd_temp': str(hdr.get('CCD-TEMP', '')),
@@ -494,19 +522,24 @@ class FileProcessor:
                     file_path=fileName
                 )
             
-            # Get telescope and instrument
-            telescope = hdr.get("TELESCOP", "Unknown")
-            instrument = hdr.get("INSTRUME", "Unknown")
+            # Get telescope and instrument and normalize Seestar metadata
+            raw_telescope = hdr.get("TELESCOP", "Unknown")
+            raw_instrument = hdr.get("INSTRUME", "Unknown")
+            focallen = hdr.get("FOCALLEN", 0)
             
-            # Check if telescope is iTelescope or instrument is SeeStar - mark as calibrated
+            telescope, instrument = FitsFileModel.normalize_seestar_metadata(
+                raw_telescope, raw_instrument, focallen
+            )
+            
+            # Check if telescope or instrument is pre-calibrated (iTelescope or Seestar)
             is_precalibrated = False
-            if (telescope and "itelescope" in telescope.lower()) or \
+            if (telescope and ("itelescope" in telescope.lower() or "seestar" in telescope.lower())) or \
                (instrument and "seestar" in instrument.lower()):
                 is_precalibrated = True
                 if telescope and "itelescope" in telescope.lower():
                     logger.debug(f"Marking file as pre-calibrated from iTelescope: {telescope}")
                 else:
-                    logger.debug(f"Marking file as pre-calibrated from SeeStar instrument: {instrument}")
+                    logger.debug(f"Marking file as pre-calibrated from SeeStar: {instrument or telescope}")
             
             # Determine filter: blank for DARK and BIAS frames
             image_type_upper = image_type.upper()
@@ -719,6 +752,21 @@ class FileProcessor:
         if mapping_modified:
             header_modified = True
         
+        # Normalize Seestar telescope and instrument metadata
+        from ..models import fitsFile as FitsFileModel
+        raw_telescope = hdr.get("TELESCOP", "")
+        raw_instrument = hdr.get("INSTRUME", "")
+        focallen = hdr.get("FOCALLEN", 0)
+
+        norm_telescope, norm_instrument = FitsFileModel.normalize_seestar_metadata(
+            raw_telescope, raw_instrument, focallen
+        )
+
+        if norm_telescope != raw_telescope or norm_instrument != raw_instrument:
+            hdr["TELESCOP"] = norm_telescope
+            hdr["INSTRUME"] = norm_instrument
+            header_modified = True
+
         # Validate required header fields
         if not (hdr.get("IMAGETYP") or hdr.get("FRAME")):
             raise ValidationError(

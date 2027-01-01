@@ -12,9 +12,11 @@ import sys
 project_root = os.path.dirname(os.path.abspath(__file__))
 src_path = os.path.join(project_root, 'src')
 
-if src_path in sys.path:
-    sys.path.remove(src_path)
-sys.path.insert(0, src_path)
+# (not when frozen: the package is already bundled and there is no src/ folder)
+if not getattr(sys, 'frozen', False):
+    if src_path in sys.path:
+        sys.path.remove(src_path)
+    sys.path.insert(0, src_path)
 
 if __name__ == "__main__":
     from astrofiler.main import main
