@@ -98,7 +98,7 @@ Changes since **1.2.3**. Release date: _to be set when the release is tagged._
 
 ## Upgrade notes
 
-1. **Install Python 3.12 or newer** and recreate the virtual environment (the install scripts do this check for you). Run `pip install -r requirements.txt` to refresh dependencies; this adds `keyring` for the credential store.
+1. **Install Python 3.12 or newer** and recreate the virtual environment (the install scripts do this check for you). Run `pip install -e .` to refresh dependencies; this adds `keyring` for the credential store.
 2. **Database:** migration `012` is applied automatically on start, or run `python migrate.py run`.
 3. **Existing settings, database and logs stay where they are** for source-checkout installs. Only a `pip`-installed copy uses the per-user folder.
 4. **Float FITS frames imported before 1.3.0 are still uncompressed.** They are not re-compressed automatically.

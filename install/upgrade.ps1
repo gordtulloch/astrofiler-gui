@@ -78,13 +78,10 @@ Write-Host "Upgrading pip..." -ForegroundColor Green
 & $Python -m pip install --upgrade pip
 Write-Host "" 
 
-# Install requirements
-if (Test-Path (Join-Path $RepoRoot 'requirements.txt')) {
-    Write-Host "Installing requirements.txt..." -ForegroundColor Green
-    & $Python -m pip install -r (Join-Path $RepoRoot 'requirements.txt')
-} else {
-    throw "requirements.txt not found in $RepoRoot"
-}
+# Install AstroFiler and its dependencies (listed in pyproject.toml)
+Write-Host "Installing dependencies..." -ForegroundColor Green
+& $Python -m pip install -e $RepoRoot
+if ($LASTEXITCODE -ne 0) { throw "pip could not install the dependencies" }
 
 Write-Host "" 
 Write-Host "Upgrade complete." -ForegroundColor Green

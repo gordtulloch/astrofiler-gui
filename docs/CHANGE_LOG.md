@@ -2,6 +2,8 @@
 
 ## Version 1.3.0 (unreleased)
 
+- **`requirements.txt` removed**: dependencies are listed only in `pyproject.toml`; install with `pip install -e .`. An upgrade script from an earlier version may report that the file is missing; run the upgrade again.
+- **Licence metadata**: `pyproject.toml` now says GPL-3.0, matching `LICENSE` (it said MIT).
 - **Installer builds from 1.2.4 adapted to the 1.3.0 layout**: migrations, stylesheets and images are bundled from inside the package, builds use Python 3.12, and installed apps keep their data in the same folder as before.
 
 ## Version 1.2.4

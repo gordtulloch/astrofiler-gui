@@ -187,26 +187,14 @@ Write-Host
 # Install requirements
 Write-Host "Installing required packages..." -ForegroundColor Yellow
 
-if (Test-Path "requirements.txt") {
-    try {
-        python -m pip install -r requirements.txt
-        Write-Host "Core packages installed successfully!" -ForegroundColor Green
-    } catch {
-        Write-Host "Error: Failed to install some packages." -ForegroundColor Red
-        Write-Host "Please check the error messages above." -ForegroundColor Yellow
-        Read-Host "Press Enter to exit"
-        exit 1
-    }
-} else {
-    Write-Host "Warning: requirements.txt not found." -ForegroundColor Yellow
-    Write-Host "Installing packages manually..." -ForegroundColor Yellow
-    
-    $packages = @("astropy", "peewee", "numpy", "matplotlib", "pytz", "PySide6")
-    foreach ($package in $packages) {
-        Write-Host "Installing $package..." -ForegroundColor Cyan
-        python -m pip install $package
-    }
+python -m pip install -e .
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Error: Failed to install some packages." -ForegroundColor Red
+    Write-Host "Please check the error messages above." -ForegroundColor Yellow
+    Read-Host "Press Enter to exit"
+    exit 1
 }
+Write-Host "Core packages installed successfully!" -ForegroundColor Green
 
 Write-Host
 Write-Host "========================================" -ForegroundColor Green

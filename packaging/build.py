@@ -3,7 +3,7 @@
 
 Run from the repo root on the platform being targeted (PyInstaller cannot cross-compile):
 
-    pip install -r requirements.txt -e . pyinstaller
+    pip install -e . pyinstaller
     python packaging/build.py
 
 Output: dist/AstroFiler/ (Windows, Linux) or dist/AstroFiler.app (macOS).  The per-platform

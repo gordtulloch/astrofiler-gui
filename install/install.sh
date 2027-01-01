@@ -123,19 +123,13 @@ echo
 
 # Install requirements
 echo "Installing required packages..."
-if [ -f "requirements.txt" ]; then
-    python -m pip install -r requirements.txt
-    if [ $? -ne 0 ]; then
-        echo "Error: Failed to install some packages."
-        echo "Please check the error messages above."
-        exit 1
-    fi
-    echo "Core packages installed successfully!"
-else
-    echo "Warning: requirements.txt not found."
-    echo "Installing packages manually..."
-    python -m pip install astropy peewee numpy matplotlib pytz PySide6 Pillow
+python -m pip install -e .
+if [ $? -ne 0 ]; then
+    echo "Error: Failed to install some packages."
+    echo "Please check the error messages above."
+    exit 1
 fi
+echo "Core packages installed successfully!"
 
 echo
 echo "========================================"

@@ -45,8 +45,8 @@ echo "Upgrading pip..."
 
 echo
 
-echo "Installing requirements.txt..."
-"$PYTHON" -m pip install -r "$REPO_ROOT/requirements.txt"
+echo "Installing dependencies..."
+"$PYTHON" -m pip install -e "$REPO_ROOT"
 
 echo
 

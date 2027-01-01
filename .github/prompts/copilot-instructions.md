@@ -47,7 +47,7 @@ source .venv/bin/activate
 python astrofiler.py
 
 # Install dependencies
-pip install -r requirements.txt
+pip install -e .
 
 # Run tests
 python -m pytest test/
