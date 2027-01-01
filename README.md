@@ -151,7 +151,7 @@ See discussion thread on Cloudy Nights [here](https://www.cloudynights.com/topic
 - **SEP**: Source Extractor Python library for advanced star detection and quality analysis
 
 ### Optional Dependencies
-- **Git**: Required for auto-update functionality
+- **Git**: Needed to download and upgrade a source install
 
 ## 🚀 Quick Installation
 
@@ -201,10 +201,9 @@ cd astrofiler-gui
 - Creates virtual environment
 - Installs all dependencies
 - Creates desktop shortcuts and application menu entries
-- Sets up automatic update checking from GitHub
 
-**Auto-Update Feature:**
-Desktop launchers automatically check for and install updates from GitHub when starting AstroFiler
+**Upgrading:**
+The launchers never update AstroFiler by themselves. To upgrade, back up `astrofiler.db`, then run the upgrade script for your platform (`install/upgrade.ps1`, `install/upgrade.sh` or `install/upgrade_macos.sh`).
 
 📖 **See the Wiki for detailed installation instructions and troubleshooting.**
 

@@ -1,5 +1,9 @@
 # AstroFiler Change Log
 
+## Unreleased (main)
+
+- **Launchers no longer update AstroFiler.** The Windows, Linux and macOS launchers, and the ones the installers create, used to reset the folder to the latest code from GitHub on every start. Upgrading is now a deliberate step with the upgrade scripts. If you installed an earlier version, run the installer again to replace your launchers.
+
 ## Version 1.2.4
 
 ### New Features

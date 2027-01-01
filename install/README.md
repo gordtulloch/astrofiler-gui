@@ -28,12 +28,10 @@ These scripts are created during installation and are used to start AstroFiler:
 ### macOS
 - `launch_astrofiler_macos.sh` - Bash launcher optimized for macOS with native dialogs
 
-### Auto-Update Feature
-All launcher scripts include automatic update checking:
-- Checks for updates from GitHub on each startup (if git repository)
-- Automatically pulls and applies updates from the main branch
-- Gracefully handles cases where git is unavailable or offline
-- Continues with current version if update fails
+### Upgrading
+The launchers do not check for or install updates. To upgrade, back up `astrofiler.db`, then run `upgrade.ps1`, `upgrade.sh` or `upgrade_macos.sh`.
+
+A copy installed before 1.3.0 may still have launchers that update themselves. Run the installer again to replace them.
 
 ## Desktop Integration
 
