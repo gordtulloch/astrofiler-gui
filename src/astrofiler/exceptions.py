@@ -22,7 +22,11 @@ class AstroFilerError(Exception):
 
 
 class DatabaseError(AstroFilerError):
-    """Raised when database operations fail."""
+    """Raised when database operations fail. ``file_path`` names the file being processed, if any."""
+
+    def __init__(self, message: str, error_code: str | None = None, file_path: str | None = None, **kwargs):
+        super().__init__(message, error_code, **kwargs)
+        self.file_path = file_path
 
 
 class FileProcessingError(AstroFilerError):
@@ -115,3 +119,6 @@ class FileOperation:
                     os.remove(temp_file)
             except OSError:
                 pass  # Best effort cleanup
+
+# The name the Library code raises and catches
+LibraryError = AstroFilerError

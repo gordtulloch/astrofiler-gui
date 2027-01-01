@@ -53,7 +53,7 @@ class AboutWidget(QWidget):
             }
         """)
         
-        # Starseekers.ca logo (same branding as the Galileo About dialog)
+        # Starseekers.ca logo (same branding as the AstroFiler About dialog)
         self.logo_label = QLabel()
         self.logo_label.setAlignment(Qt.AlignCenter)
         self.logo_label.setStyleSheet("background-color: transparent;")

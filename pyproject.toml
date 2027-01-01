@@ -42,7 +42,8 @@ dependencies = [
     "reproject>=0.12",
     "astroalign",  # used by master_manager for light-frame alignment
     "keyring>=24",  # system credential store for the SFTP password
-    "paramiko>=3.0",  # SFTP downloads
+    "paramiko>=3.0",
+    "defusedxml>=0.7",  # SFTP downloads
 ]
 
 [project.optional-dependencies]
@@ -50,6 +51,7 @@ dev = [
     "pytest>=6.0",
     "pytest-cov>=2.10",
     "pytest-qt>=4.0",
+    "pytest-asyncio>=0.23",
     "black>=21.0",
     "flake8>=4.0",
     "mypy>=0.910",
@@ -143,7 +145,10 @@ pythonpath = ["src"]
 python_files = ["test_*.py", "*_test.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
+asyncio_mode = "auto"
 addopts = [
+    # pytest-qt pumps Qt events between tests, which crashes on the screens the Library tests build
+    "-p", "no:pytestqt",
     "--strict-markers",
     "--strict-config",
     "--cov=astrofiler",
@@ -155,6 +160,8 @@ markers = [
     "slow: marks tests as slow (deselect with '-m \"not slow\"')",
     "integration: marks tests as integration tests",
     "gui: marks tests that require GUI components",
+    "requirement(tc_id): the requirement a Library test verifies",
+    "priority(level): requirement priority",
 ]
 
 [tool.coverage.run]

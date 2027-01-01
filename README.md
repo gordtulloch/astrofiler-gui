@@ -22,7 +22,7 @@ See discussion thread on Cloudy Nights [here](https://www.cloudynights.com/topic
 - **SEESTAR Support**: Direct connection to SEESTAR smart telescopes via SMB/CIFS protocol
 - **StellarMate Support**: Direct connection to StellarMate systems via SMB/CIFS protocol
 - **DWARF Support**: Direct connection to DWARF smart telescopes via FTP protocol (experimental)
-- **iTelescope Support**: Secure FTPS connection to iTelescope network for downloading calibrated files
+- **SFTP Support**: Download FITS files from any SSH/SFTP server (remote observatory, data server)
 - **Network Discovery**: Automatic scanning of local network to locate telescopes
 - **Remote File Access**: Browse and download FITS files directly from telescope storage
 - **Selective Download**: Filter and download only from "_sub" folders for targeted data retrieval
@@ -60,7 +60,7 @@ See discussion thread on Cloudy Nights [here](https://www.cloudynights.com/topic
   - **General Tab**: General settings, display preferences, external tools, and warning suppression
   - **Cloud Sync Tab**: Dedicated cloud synchronization configuration with vendor selection and authentication
   - **Calibration Tab**: Auto-calibration settings including master frame creation
-  - **Smart Telescopes Tab**: Telescope-specific configurations including iTelescope credentials
+  - **Smart Telescopes Tab**: Telescope-specific configurations, including SFTP server settings
 - **Self-Contained Architecture**: All cloud operations integrated into dialog for improved maintainability
 
 ### 🗂️ **File Management**
@@ -228,12 +228,6 @@ Desktop launchers automatically check for and install updates from GitHub when s
 2. **Connect**: Select your telescope from discovered devices
 3. **Browse & Download**: Navigate telescope folders and download FITS files
 4. **Auto-Process**: Files are automatically processed and added to your repository
-
-### iTelescope Integration
-1. **Configure Credentials**: Config → Smart Telescopes tab → Enter iTelescope username/password
-2. **Connect**: Tools → "Download from Smart Telescope" → Select "iTelescope"
-3. **Scan Files**: System discovers all calibrated files in your iTelescope account
-4. **Download**: Select and download calibrated files directly to your repository
 
 ### Cloud Sync Setup
 1. **Google Cloud Setup**: Follow the [GCS Setup Guide](GCS_SETUP_GUIDE.md)

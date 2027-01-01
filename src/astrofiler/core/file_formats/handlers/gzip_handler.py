@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2025-2026 Gord Tulloch
 """
 GZIP archive handler for AstroFiler.
 
@@ -72,23 +74,22 @@ class GzipFileHandler(BaseFileFormatHandler):
                     return output_path
         except Exception:
             # If stat fails, just proceed to decompress.
-            pass
+            logger.debug("Could not stat existing decompressed FITS %s", output_path, exc_info=True)
 
         try:
             logger.info(f"Decompressing gzip FITS: {file_path} -> {output_path}")
-            with gzip.open(file_path, 'rb') as f_in:
-                with open(output_path, 'wb') as f_out:
-                    shutil.copyfileobj(f_in, f_out)
+            with gzip.open(file_path, 'rb') as f_in, open(output_path, 'wb') as f_out:
+                shutil.copyfileobj(f_in, f_out)
             return output_path
         except OSError as e:
             raise FileProcessingError(
                 f"File system error during gzip decompression: {e}",
                 file_path=str(file_path),
                 error_code="GZIP_IO_ERROR",
-            )
+            ) from e
         except Exception as e:
             raise FileProcessingError(
                 f"Unexpected error decompressing gzip FITS: {e}",
                 file_path=str(file_path),
                 error_code="GZIP_DECOMPRESS_ERROR",
-            )
+            ) from e

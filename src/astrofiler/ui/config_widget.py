@@ -1,7 +1,11 @@
-import configparser
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2025-2026 Gord Tulloch
 import logging
 import os
 
+from astrofiler import features
+from astrofiler.ui import fonts
+from astrofiler.ui._autosave import install_autosave
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -19,19 +23,29 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..credentials import (
-    SFTP_PASSWORD,
-    get_sftp_settings,
-    protect_config_file,
-    store_ini_secret,
+from astrofiler.config import (
+    get_sftp_password,
+    set_sftp_password,
 )
-from ..paths import get_config_path
+from astrofiler.config import (
+    load_config as load_library_config,
+)
+from astrofiler.config import (
+    save_config as save_library_config,
+)
 
 logger = logging.getLogger(__name__)
+
+def _is_on(value) -> bool:
+    """True for the usual ini spellings of "yes" (true / 1 / yes / on, any case)."""
+    return str(value).strip().lower() in ('true', '1', 'yes', 'on')
+
 
 class ConfigWidget(QWidget):
     def __init__(self):
         super().__init__()
+        self._loading = True
+        self._loaded_sftp_password = ""
         self.init_ui()
         self.load_settings()  # Load settings after UI is initialized
 
@@ -43,37 +57,56 @@ class ConfigWidget(QWidget):
 
     def init_ui(self):
         layout = QVBoxLayout(self)
-        
+
         # Create tab widget
         self.tab_widget = QTabWidget()
-        
+
         # Create individual tabs
         self.create_general_tab()
         self.create_cloud_sync_tab()
         self.create_calibration_tab()
+        self.create_processing_tab()
         self.create_smart_telescopes_tab()
-        
-        # Add action buttons
-        button_layout = QHBoxLayout()
-        self.save_button = QPushButton("Save Settings")
-        self.save_button.setStyleSheet("QPushButton { font-size: 11px; }")
-        self.reset_button = QPushButton("Reset to Defaults")
-        self.reset_button.setStyleSheet("QPushButton { font-size: 11px; }")
 
-        button_layout.addWidget(self.save_button)
+        button_layout = QHBoxLayout()
+        button_layout.addStretch(1)
+        self.reset_button = QPushButton("Reset to Defaults")
         button_layout.addWidget(self.reset_button)
-        button_layout.addStretch()
 
         layout.addWidget(self.tab_widget)
         layout.addLayout(button_layout)
 
-        # Connect signals
-        self.save_button.clicked.connect(self.save_settings)
-        self.reset_button.clicked.connect(self.reset_settings)
-        self.theme.currentTextChanged.connect(self.on_theme_changed)
+        # Every change is saved as it is made. The first four signals are user-initiated ones, so
+        # loading the settings into the form saves nothing.
+        self.reset_button.clicked.connect(self.on_reset_clicked)
+        self._autosave = install_autosave(self.tab_widget, self.save_settings)
+        for spin in self.tab_widget.findChildren(QSpinBox):
+            spin.setKeyboardTracking(False)
+            spin.valueChanged.connect(self._spin_changed)
+
+    def _spin_changed(self, _value):
+        """An arrow click on a number box, which finishes no edit until focus leaves."""
+        if not self._loading:
+            self._autosave.trigger()
+
+    def on_reset_clicked(self):
+        """Put every setting back to its default and save, after confirming."""
+        answer = QMessageBox.question(
+            self, "Reset to Defaults",
+            "Reset every Library setting to its default? The source and repository folders, cloud and "
+            "telescope settings and the saved SFTP password will be cleared.")
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self._loading = True
+        try:
+            self.reset_settings()
+        finally:
+            self._loading = False
+        self._autosave.resync()
+        self.save_settings()
 
     def create_general_tab(self):
-        """Create the General tab with General Settings, Display Settings, External Tools, and Suppress Warnings."""
+        """Create the General tab with General Settings, External Tools, and Suppress Warnings."""
         general_tab = QWidget()
         layout = QVBoxLayout(general_tab)
 
@@ -85,7 +118,7 @@ class ConfigWidget(QWidget):
         source_path_layout = QHBoxLayout()
         self.source_path = QLineEdit()
         self.source_path_button = QPushButton("Browse...")
-        self.source_path_button.setStyleSheet("QPushButton { font-size: 10px; }")
+        self.source_path_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(10)}px; }}")
         self.source_path_button.clicked.connect(self.browse_source_path)
         source_path_layout.addWidget(self.source_path)
         source_path_layout.addWidget(self.source_path_button)
@@ -94,7 +127,7 @@ class ConfigWidget(QWidget):
         repo_path_layout = QHBoxLayout()
         self.repo_path = QLineEdit()
         self.repo_path_button = QPushButton("Browse...")
-        self.repo_path_button.setStyleSheet("QPushButton { font-size: 10px; }")
+        self.repo_path_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(10)}px; }}")
         self.repo_path_button.clicked.connect(self.browse_repo_path)
         repo_path_layout.addWidget(self.repo_path)
         repo_path_layout.addWidget(self.repo_path_button)
@@ -104,7 +137,7 @@ class ConfigWidget(QWidget):
         self.temp_path = QLineEdit()
         self.temp_path.setPlaceholderText("Leave empty to use system default temp folder")
         self.temp_path_button = QPushButton("Browse...")
-        self.temp_path_button.setStyleSheet("QPushButton { font-size: 10px; }")
+        self.temp_path_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(10)}px; }}")
         self.temp_path_button.clicked.connect(self.browse_temp_path)
         temp_path_layout.addWidget(self.temp_path)
         temp_path_layout.addWidget(self.temp_path_button)
@@ -118,6 +151,12 @@ class ConfigWidget(QWidget):
         self.save_modified_headers.setChecked(False)
         self.save_modified_headers.setToolTip("When enabled, AstroFiler will save any header modifications back to the FITS files")
 
+        self.theme = QComboBox()
+        self.theme.addItems(["Light", "Dark", "Auto"])
+        self.theme.setCurrentText("Dark")
+        self.theme.currentTextChanged.connect(self.on_theme_changed)
+
+        general_layout.addRow("Theme:", self.theme)
         general_layout.addRow("Source Path:", source_path_layout)
         general_layout.addRow("Repository Path:", repo_path_layout)
         general_layout.addRow("Temporary Files Folder:", temp_path_layout)
@@ -139,7 +178,7 @@ class ConfigWidget(QWidget):
         self.compression_algorithm.setCurrentText("fits_gzip2")
         self.compression_algorithm.setToolTip(
             "Compression algorithms (FITS internal only - Siril compatible):\n"
-            "• fits_gzip2 = FITS GZIP level 2 (best compression for float data)\n" 
+            "• fits_gzip2 = FITS GZIP level 2 (best compression for float data)\n"
             "\n"
             "External compression removed (not supported by Siril/NINA workflows)"
         )
@@ -170,26 +209,6 @@ class ConfigWidget(QWidget):
         compression_layout.addRow("Verify Compression:", self.verify_compression)
         compression_layout.addRow("Minimum File Size:", self.min_compression_size)
 
-        # Display settings group
-        display_group = QGroupBox("Display Settings")
-        display_layout = QFormLayout(display_group)
-
-        self.theme = QComboBox()
-        self.theme.addItems(["Light", "Dark", "Auto"])
-        self.theme.setCurrentText("Dark")
-        self.font_size = QSpinBox()
-        self.font_size.setMinimum(8)
-        self.font_size.setMaximum(24)
-        self.font_size.setValue(10)
-        self.grid_size = QSpinBox()
-        self.grid_size.setMinimum(16)
-        self.grid_size.setMaximum(256)
-        self.grid_size.setValue(64)
-
-        display_layout.addRow("Theme:", self.theme)
-        display_layout.addRow("Font Size:", self.font_size)
-        display_layout.addRow("Grid Icon Size:", self.grid_size)
-
         # External Tools settings group
         tools_group = QGroupBox("External Tools")
         tools_layout = QFormLayout(tools_group)
@@ -199,24 +218,13 @@ class ConfigWidget(QWidget):
         self.fits_viewer_path = QLineEdit()
         self.fits_viewer_path.setPlaceholderText("Select external FITS file viewer...")
         self.fits_viewer_button = QPushButton("Browse...")
-        self.fits_viewer_button.setStyleSheet("QPushButton { font-size: 10px; }")
+        self.fits_viewer_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(10)}px; }}")
         self.fits_viewer_button.clicked.connect(self.browse_fits_viewer)
         fits_viewer_layout.addWidget(self.fits_viewer_path)
         fits_viewer_layout.addWidget(self.fits_viewer_button)
 
         tools_layout.addRow("FITS Viewer:", fits_viewer_layout)
 
-        # Siril CLI Path with file picker
-        siril_cli_layout = QHBoxLayout()
-        self.siril_cli_path = QLineEdit()
-        self.siril_cli_path.setPlaceholderText("Select Siril CLI executable (siril-cli.exe)...")
-        self.siril_cli_button = QPushButton("Browse...")
-        self.siril_cli_button.setStyleSheet("QPushButton { font-size: 10px; }")
-        self.siril_cli_button.clicked.connect(self.browse_siril_cli)
-        siril_cli_layout.addWidget(self.siril_cli_path)
-        siril_cli_layout.addWidget(self.siril_cli_button)
-
-        tools_layout.addRow("Siril CLI:", siril_cli_layout)
 
         # Suppress Warnings settings group
         warnings_group = QGroupBox("Suppress Warnings")
@@ -232,7 +240,6 @@ class ConfigWidget(QWidget):
         # Add groups to tab layout
         layout.addWidget(general_group)
         layout.addWidget(compression_group)
-        layout.addWidget(display_group)
         layout.addWidget(tools_group)
         layout.addWidget(warnings_group)
         layout.addStretch()
@@ -255,8 +262,8 @@ class ConfigWidget(QWidget):
 
         # Bucket URL
         self.bucket_url = QLineEdit()
-        self.bucket_url.setPlaceholderText("e.g., astrofiler-repository")
-        self.bucket_url.setText("astrofiler-repository")
+        self.bucket_url.setPlaceholderText("e.g., galileo-repository")
+        self.bucket_url.setText("galileo-repository")
         self.bucket_url.setToolTip(
             "Google Cloud Storage bucket name.\n\n"
             "Create a bucket in Google Cloud Console:\n"
@@ -281,7 +288,7 @@ class ConfigWidget(QWidget):
             "See GCS_SETUP_GUIDE.md for detailed instructions."
         )
         self.auth_file_button = QPushButton("Browse...")
-        self.auth_file_button.setStyleSheet("QPushButton { font-size: 10px; }")
+        self.auth_file_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(10)}px; }}")
         self.auth_file_button.clicked.connect(self.browse_auth_file)
         auth_file_layout.addWidget(self.auth_file_path)
         auth_file_layout.addWidget(self.auth_file_button)
@@ -319,7 +326,11 @@ class ConfigWidget(QWidget):
         layout.addWidget(cloud_sync_group)
         layout.addStretch()
 
-        self.tab_widget.addTab(cloud_tab, "Cloud Sync")
+        if features.is_enabled("cloud_sync"):
+            self.tab_widget.addTab(cloud_tab, "Cloud Sync")
+        else:                              # PLUG-260: kept, unshown, so loading and saving still work
+            cloud_tab.setParent(self)
+            cloud_tab.hide()
 
     def create_calibration_tab(self):
         """Create the Calibration tab with Auto-Calibration settings."""
@@ -350,377 +361,215 @@ class ConfigWidget(QWidget):
             "Disable for headless or automated processing environments."
         )
 
-        # PySiril Convert Timeout
-        self.pysiril_convert_timeout = QSpinBox()
-        self.pysiril_convert_timeout.setMinimum(30)
-        self.pysiril_convert_timeout.setMaximum(3600)
-        self.pysiril_convert_timeout.setValue(120)
-        self.pysiril_convert_timeout.setSuffix(" seconds")
-        self.pysiril_convert_timeout.setToolTip(
-            "Timeout for PySiril convert operations in seconds.\n\n"
-            "Convert operations convert FITS files to Siril format.\n"
-            "Increase this value for large files or slow systems.\n"
-            "Default: 120 seconds"
-        )
-
-        # PySiril Stack Timeout
-        self.pysiril_stack_timeout = QSpinBox()
-        self.pysiril_stack_timeout.setMinimum(60)
-        self.pysiril_stack_timeout.setMaximum(7200)
-        self.pysiril_stack_timeout.setValue(300)
-        self.pysiril_stack_timeout.setSuffix(" seconds")
-        self.pysiril_stack_timeout.setToolTip(
-            "Timeout for PySiril stacking operations in seconds.\n\n"
-            "Stacking operations combine multiple frames into master frames.\n"
-            "This typically takes longer than conversion operations.\n"
-            "Default: 300 seconds (5 minutes)"
-        )
-
-        # PySiril Debug Logging
-        self.pysiril_debug_logging = QCheckBox()
-        self.pysiril_debug_logging.setChecked(True)
-        self.pysiril_debug_logging.setToolTip(
-            "Enable enhanced DEBUG logging for PySiril operations.\n\n"
-            "When enabled, detailed Siril command execution and internal\n"
-            "messages are logged for troubleshooting purposes.\n"
-            "Disable to reduce log verbosity in production.\n"
-            "Default: Enabled"
-        )
-
-        # Frame Processing Method
-        self.frame_processing_method = QComboBox()
-        self.frame_processing_method.addItems(["PySiril", "Internal"])
-        self.frame_processing_method.setCurrentText("PySiril")
-        self.frame_processing_method.setToolTip(
-            "Choose the method for processing and stacking astronomical frames.\n\n"
-            "PySiril: Uses Siril's professional algorithms via PySiril interface.\n"
-            "  - Advanced stacking with sigma clipping rejection\n"
-            "  - Professional calibration and registration\n"
-            "  - Higher quality results for all frame types\n"
-            "  - Requires Siril installation\n\n"
-            "Internal: Uses AstroFiler's built-in processing functions.\n"
-            "  - Fast, memory-efficient operations\n"
-            "  - No external dependencies required\n"
-            "  - Suitable for basic processing workflows\n"
-            "  - Good fallback when PySiril is unavailable\n\n"
-            "Applies to: Master frames, light frame stacking, calibration\n"
-            "Default: PySiril (if available)"
-        )
-
         auto_cal_layout.addRow("Min Files per Master:", self.min_files_per_master)
         auto_cal_layout.addRow("Show Progress Dialogs:", self.auto_calibration_progress)
-        auto_cal_layout.addRow("Frame Processing Method:", self.frame_processing_method)
-        auto_cal_layout.addRow("PySiril Convert Timeout:", self.pysiril_convert_timeout)
-        auto_cal_layout.addRow("PySiril Stack Timeout:", self.pysiril_stack_timeout)
-        auto_cal_layout.addRow("Enhanced Siril Logging:", self.pysiril_debug_logging)
 
         layout.addWidget(auto_cal_group)
         layout.addStretch()
 
         self.tab_widget.addTab(calibration_tab, "Calibration")
 
+    def create_processing_tab(self):
+        """Create the Processing tab: what else is made when images are processed."""
+        processing_tab = QWidget()
+        layout = QVBoxLayout(processing_tab)
+
+        color_group = QGroupBox("Stacked Images")
+        color_layout = QFormLayout(color_group)
+
+        self.create_full_size_jpg = QCheckBox()
+        self.create_full_size_jpg.setToolTip(
+            "Also save each stack and color image as a full size JPG beside its FITS file.")
+        color_layout.addRow("Create full size Image JPG:", self.create_full_size_jpg)
+
+        layout.addWidget(color_group)
+        layout.addStretch()
+
+        self.tab_widget.addTab(processing_tab, "Processing")
+
     def create_smart_telescopes_tab(self):
-        """Create the Smart Telescopes tab with Celestron Origin and SFTP configuration."""
+        """Create the Smart Telescopes tab."""
         smart_telescopes_tab = QWidget()
         layout = QVBoxLayout(smart_telescopes_tab)
 
-        # SFTP server settings group
-        sftp_group = QGroupBox("SFTP Server Configuration")
-        sftp_layout = QFormLayout(sftp_group)
-        self.sftp_username = QLineEdit()
-        self.sftp_password = QLineEdit()
-        self.sftp_password.setEchoMode(QLineEdit.Password)
-        self.sftp_password.setToolTip("Stored in the OS keychain, not in astrofiler.ini.")
-        self.sftp_key_path = QLineEdit()
-        self.sftp_key_path.setPlaceholderText("Optional private key file")
-        self.sftp_remote_path = QLineEdit("/")
-        self.sftp_remote_path.setToolTip("Remote folder searched (recursively) for FITS files.")
-        self.sftp_port = QSpinBox()
-        self.sftp_port.setRange(1, 65535)
-        self.sftp_port.setValue(22)
-        self.sftp_strict_host_keys = QCheckBox("Reject servers whose host key is not in known_hosts")
-        self.sftp_strict_host_keys.setToolTip(
-            "Off: an unknown host key is accepted and its fingerprint logged (fine on a LAN).\n"
-            "On: refuse unknown servers - use this for anything reachable over the internet.")
-        sftp_layout.addRow("Username:", self.sftp_username)
-        sftp_layout.addRow("Password:", self.sftp_password)
-        sftp_layout.addRow("Key file:", self.sftp_key_path)
-        sftp_layout.addRow("Remote folder:", self.sftp_remote_path)
-        sftp_layout.addRow("Port:", self.sftp_port)
-        sftp_layout.addRow("", self.sftp_strict_host_keys)
-        layout.addWidget(sftp_group)
-        
         # Celestron Origin settings group
         celestron_group = QGroupBox("Celestron Origin Configuration")
         celestron_layout = QFormLayout(celestron_group)
-
-        # Celestron Origin Hostname/IP
         self.celestron_hostname = QLineEdit()
-        self.celestron_hostname.setPlaceholderText("Telescope IP address (e.g., 192.168.1.100)")
+        self.celestron_hostname.setPlaceholderText("Telescope IP address (e.g., 192.168.1.208)")
         self.celestron_hostname.setToolTip(
-            "IP address or hostname of your Celestron Origin telescope.\n\n"
-            "This is required to connect to your telescope via FTP\n"
-            "and download raw FITS files from imaging sessions.\n"
-            "Default credentials (celestron/celestron) are used for authentication."
+            "IP address or hostname of your Celestron Origin.\n\n"
+            "Download uses it to connect over FTP and fetch the raw FITS files from the\n"
+            "telescope's RawData folder. Leave blank to use the Origin's hotspot address (192.168.1.208)."
         )
-
         celestron_layout.addRow("Hostname/IP:", self.celestron_hostname)
-
         layout.addWidget(celestron_group)
+
+        # SFTP server settings group (EXT-120, LIB-170) - the host is entered in the Download dialog
+        sftp_group = QGroupBox("SFTP Server")
+        sftp_layout = QFormLayout(sftp_group)
+
+        self.sftp_username = QLineEdit()
+        self.sftp_username.setToolTip("Account on the SFTP server (used by Library > Download > SFTP).")
+
+        self.sftp_password = QLineEdit()
+        self.sftp_password.setEchoMode(QLineEdit.Password)
+        self.sftp_password.setToolTip(
+            "Password for the account. Stored in the operating system's keychain, not in the settings database.\n"
+            "Leave empty to use a key file or your SSH agent instead.")
+
+        self.sftp_key_path = QLineEdit()
+        self.sftp_key_path.setPlaceholderText("Optional private key file")
+        browse_key = QPushButton("Browse...")
+        browse_key.clicked.connect(self.browse_sftp_key)
+        key_row = QHBoxLayout()
+        key_row.addWidget(self.sftp_key_path)
+        key_row.addWidget(browse_key)
+
+        self.sftp_remote_path = QLineEdit("/")
+        self.sftp_remote_path.setToolTip("Folder on the server to search (recursively) for FITS files.")
+
+        self.sftp_port = QSpinBox()
+        self.sftp_port.setRange(1, 65535)
+        self.sftp_port.setValue(22)
+
+        self.sftp_strict_host_keys = QCheckBox("Only connect to servers already in known_hosts")
+        self.sftp_strict_host_keys.setToolTip(
+            "When off, a server whose host key is not known yet is accepted and its fingerprint logged "
+            "(fine on a home or observatory LAN).\nTurn this on for any server reached over the internet.")
+
+        sftp_layout.addRow("Username:", self.sftp_username)
+        sftp_layout.addRow("Password:", self.sftp_password)
+        sftp_layout.addRow("Key file:", key_row)
+        sftp_layout.addRow("Remote folder:", self.sftp_remote_path)
+        sftp_layout.addRow("Port:", self.sftp_port)
+        sftp_layout.addRow("", self.sftp_strict_host_keys)
+
+        layout.addWidget(sftp_group)
         layout.addStretch()
 
         self.tab_widget.addTab(smart_telescopes_tab, "Smart Telescopes")
-    
+
     def save_settings(self):
-        """Save configuration settings to astrofiler.ini file"""
+        """Save configuration settings to library settings file"""
         try:
-            config = configparser.ConfigParser()
-            
-            # Read existing config first to preserve any other settings
-            config.read(get_config_path())
-            
+            # Read the saved settings first to preserve any others
+            config = load_library_config()
+
             # Ensure DEFAULT section exists
             if 'DEFAULT' not in config:
                 config.add_section('DEFAULT')
-            
+
             # Get paths and ensure they end with a slash
             source_path = self.source_path.text().strip()
             repo_path = self.repo_path.text().strip()
             temp_path = self.temp_path.text().strip()
-            
+
             # Automatically append slash if not present for source and repo paths
             if source_path and not source_path.endswith('/') and not source_path.endswith('\\'):
                 source_path += '/'
             if repo_path and not repo_path.endswith('/') and not repo_path.endswith('\\'):
                 repo_path += '/'
-            
+
             # Update individual settings instead of replacing the entire DEFAULT section
             config.set('DEFAULT', 'source', source_path)
+            config.set('DEFAULT', 'theme', self.theme.currentText())
+            # iTelescope downloading is gone; don't leave its settings behind
+            config.remove_option('DEFAULT', 'itelescope_username')
+            config.remove_option('DEFAULT', 'itelescope_password')
             config.set('DEFAULT', 'repo', repo_path)
             config.set('DEFAULT', 'temp_folder', temp_path)
             config.set('DEFAULT', 'refresh_on_startup', str(self.refresh_on_startup.isChecked()))
             config.set('DEFAULT', 'save_modified_headers', str(self.save_modified_headers.isChecked()))
-            config.set('DEFAULT', 'theme', self.theme.currentText())
-            config.set('DEFAULT', 'font_size', str(self.font_size.value()))
-            config.set('DEFAULT', 'grid_size', str(self.grid_size.value()))
             config.set('DEFAULT', 'fits_viewer_path', self.fits_viewer_path.text().strip())
-            config.set('DEFAULT', 'siril_cli_path', self.siril_cli_path.text().strip())
             config.set('DEFAULT', 'suppress_delete_warnings', str(self.suppress_delete_warnings.isChecked()))
             config.set('DEFAULT', 'cloud_vendor', self.cloud_vendor.currentText())
             config.set('DEFAULT', 'bucket_url', self.bucket_url.text().strip())
             config.set('DEFAULT', 'auth_file_path', self.auth_file_path.text().strip())
             config.set('DEFAULT', 'sync_profile', self.sync_profile.currentData())
             config.set('DEFAULT', 'auto_cleanup_backed_files', str(self.auto_cleanup_backed_files.isChecked()))
-            
+
             # Auto-calibration settings
             config.set('DEFAULT', 'min_files_per_master', str(self.min_files_per_master.value()))
             config.set('DEFAULT', 'auto_calibration_progress', str(self.auto_calibration_progress.isChecked()))
-            config.set('DEFAULT', 'pysiril_convert_timeout', str(self.pysiril_convert_timeout.value()))
-            config.set('DEFAULT', 'pysiril_stack_timeout', str(self.pysiril_stack_timeout.value()))
-            config.set('DEFAULT', 'pysiril_debug_logging', str(self.pysiril_debug_logging.isChecked()))
-            config.set('DEFAULT', 'frame_processing_method', self.frame_processing_method.currentText())
-            
-            # iTelescope downloading is gone; don't leave its settings behind
-            config.remove_option('DEFAULT', 'itelescope_username')
-            config.remove_option('DEFAULT', 'itelescope_password')
 
-            # SFTP settings (password in the keychain)
+            # Processing settings
+            config.set('DEFAULT', 'create_full_size_jpg', str(self.create_full_size_jpg.isChecked()))
+
+            # Celestron Origin settings
+            config.set('DEFAULT', 'celestron_hostname', self.celestron_hostname.text().strip())
+
+            # SFTP server settings (EXT-120) - likewise, the password goes to the keychain
             config.set('DEFAULT', 'sftp_username', self.sftp_username.text().strip())
-            store_ini_secret(config, SFTP_PASSWORD, self.sftp_password.text())
             config.set('DEFAULT', 'sftp_key_path', self.sftp_key_path.text().strip())
             config.set('DEFAULT', 'sftp_remote_path', self.sftp_remote_path.text().strip() or '/')
             config.set('DEFAULT', 'sftp_port', str(self.sftp_port.value()))
             config.set('DEFAULT', 'sftp_strict_host_keys', str(self.sftp_strict_host_keys.isChecked()))
-            
-            # Celestron Origin settings
-            config.set('DEFAULT', 'celestron_hostname', self.celestron_hostname.text().strip())
-            
+
             # FITS compression settings
             config.set('DEFAULT', 'compress_fits', str(self.compress_fits.isChecked()))
             config.set('DEFAULT', 'compression_algorithm', self.compression_algorithm.currentText())
             config.set('DEFAULT', 'compression_level', str(self.compression_level.value()))
             config.set('DEFAULT', 'verify_compression', str(self.verify_compression.isChecked()))
             config.set('DEFAULT', 'min_compression_size', str(self.min_compression_size.value()))
-            
-            # Write to the astrofiler.ini file
-            with open(get_config_path(), 'w') as configfile:
-                config.write(configfile)
-            protect_config_file()
-            
-            logger.info("Settings saved to astrofiler.ini!")
-            QMessageBox.information(self, "Success", "Settings saved successfully!")
-            
+
+            # Write to the library settings file
+            save_library_config(config)
+
+            # Written after the file: without a keyring the password lives in it
+            password = self.sftp_password.text().strip()
+            if password != self._loaded_sftp_password:   # the keychain is not touched for other changes
+                set_sftp_password(password)
+                self._loaded_sftp_password = password
+
+            # The shared compressor read its settings when first created
+            from astrofiler.core.compress_files import reset_fits_compressor
+            reset_fits_compressor()
+
+            logger.info("Library settings saved")
+
         except Exception as e:
-            logger.error(f"Error saving settings: {e}")
+            logger.exception("Error saving settings")
             QMessageBox.warning(self, "Error", f"Failed to save settings: {e}")
-    
+
+    # (widget attribute, library.ini key) pairs loaded only when the key is present in the file.
+    _TEXT_SETTINGS = (
+        ("source_path", "source"), ("repo_path", "repo"), ("temp_path", "temp_folder"),
+        ("fits_viewer_path", "fits_viewer_path"), ("bucket_url", "bucket_url"), ("auth_file_path", "auth_file_path"),
+    )
+    _FLAG_SETTINGS = (
+        ("refresh_on_startup", "refresh_on_startup"), ("save_modified_headers", "save_modified_headers"),
+        ("auto_cleanup_backed_files", "auto_cleanup_backed_files"), ("auto_calibration_progress", "auto_calibration_progress"),
+        ("compress_fits", "compress_fits"), ("verify_compression", "verify_compression"),
+        ("create_full_size_jpg", "create_full_size_jpg"),
+    )
+    _NUMBER_SETTINGS = (
+        ("min_files_per_master", "min_files_per_master", 3), ("compression_level", "compression_level", 6),
+        ("min_compression_size", "min_compression_size", 1024),
+    )
+
     def load_settings(self):
-        """Load configuration settings from astrofiler.ini file"""
+        """Load configuration settings from library settings file"""
+        self._loading = True
         try:
-            config = configparser.ConfigParser()
-            config_path = str(get_config_path())
-            file_exists = os.path.exists(config_path)
-            config.read(config_path)
+            config = load_library_config()
 
-            # First-run defaults: ensure source/repo are present and persisted.
-            defaults_updated = False
-            if 'DEFAULT' not in config:
-                config['DEFAULT'] = {}
+            self.theme.setCurrentText(config.get('DEFAULT', 'theme', fallback='Dark'))
 
-            if not config.has_option('DEFAULT', 'source'):
-                config.set('DEFAULT', 'source', 'REPOSITORY.incoming/')
-                defaults_updated = True
+            for attr, key in self._TEXT_SETTINGS:
+                if config.has_option('DEFAULT', key):
+                    getattr(self, attr).setText(config.get('DEFAULT', key))
+            for attr, key in self._FLAG_SETTINGS:
+                if config.has_option('DEFAULT', key):
+                    getattr(self, attr).setChecked(_is_on(config.get('DEFAULT', key)))
+            for attr, key, default in self._NUMBER_SETTINGS:
+                if config.has_option('DEFAULT', key):
+                    getattr(self, attr).setValue(config.getint('DEFAULT', key, fallback=default))
 
-            if not config.has_option('DEFAULT', 'repo'):
-                config.set('DEFAULT', 'repo', 'REPOSITORY/')
-                defaults_updated = True
+            self._load_suppress_delete_warnings(config)
+            self._load_cloud_settings(config)
+            self._load_telescope_settings(config)
 
-            if defaults_updated or not file_exists:
-                with open(config_path, 'w') as configfile:
-                    config.write(configfile)
-            
-            # Load path settings
-            if config.has_option('DEFAULT', 'source'):
-                self.source_path.setText(config.get('DEFAULT', 'source'))
-            
-            if config.has_option('DEFAULT', 'repo'):
-                self.repo_path.setText(config.get('DEFAULT', 'repo'))
-            
-            if config.has_option('DEFAULT', 'temp_folder'):
-                self.temp_path.setText(config.get('DEFAULT', 'temp_folder'))
-            
-            # Load additional settings with defaults
-            if config.has_option('DEFAULT', 'refresh_on_startup'):
-                refresh_value = config.getboolean('DEFAULT', 'refresh_on_startup')
-                self.refresh_on_startup.setChecked(refresh_value)
-            
-            if config.has_option('DEFAULT', 'save_modified_headers'):
-                save_headers_value = config.getboolean('DEFAULT', 'save_modified_headers')
-                self.save_modified_headers.setChecked(save_headers_value)
-            
-            if config.has_option('DEFAULT', 'theme'):
-                theme_value = config.get('DEFAULT', 'theme')
-                index = self.theme.findText(theme_value)
-                if index >= 0:
-                    self.theme.setCurrentIndex(index)
-            
-            if config.has_option('DEFAULT', 'font_size'):
-                font_size = config.getint('DEFAULT', 'font_size')
-                self.font_size.setValue(font_size)
-            
-            if config.has_option('DEFAULT', 'grid_size'):
-                grid_size = config.getint('DEFAULT', 'grid_size')
-                self.grid_size.setValue(grid_size)
-            
-            if config.has_option('DEFAULT', 'fits_viewer_path'):
-                fits_viewer_path = config.get('DEFAULT', 'fits_viewer_path')
-                self.fits_viewer_path.setText(fits_viewer_path)
-            
-            if config.has_option('DEFAULT', 'siril_cli_path'):
-                siril_cli_path = config.get('DEFAULT', 'siril_cli_path')
-                self.siril_cli_path.setText(siril_cli_path)
-            
-            if config.has_option('DEFAULT', 'suppress_delete_warnings'):
-                suppress_value_str = config.get('DEFAULT', 'suppress_delete_warnings')
-                logger.debug(f"Raw suppress_delete_warnings value from INI: '{suppress_value_str}'")
-                
-                # Convert to boolean
-                if isinstance(suppress_value_str, str):
-                    suppress_value = suppress_value_str.lower() in ('true', '1', 'yes', 'on')
-                else:
-                    suppress_value = bool(suppress_value_str)
-                
-                logger.debug(f"Converted suppress_delete_warnings value: {suppress_value}")
-                
-                if hasattr(self, 'suppress_delete_warnings'):
-                    self.suppress_delete_warnings.setChecked(suppress_value)
-                    logger.debug(f"Checkbox set to: {self.suppress_delete_warnings.isChecked()}")
-            else:
-                logger.debug("suppress_delete_warnings not found in INI file, setting to False")
-                if hasattr(self, 'suppress_delete_warnings'):
-                    self.suppress_delete_warnings.setChecked(False)
-
-            # Load cloud sync settings
-            if config.has_option('DEFAULT', 'cloud_vendor'):
-                cloud_vendor = config.get('DEFAULT', 'cloud_vendor')
-                index = self.cloud_vendor.findText(cloud_vendor)
-                if index >= 0:
-                    self.cloud_vendor.setCurrentIndex(index)
-            
-            if config.has_option('DEFAULT', 'bucket_url'):
-                bucket_url = config.get('DEFAULT', 'bucket_url')
-                self.bucket_url.setText(bucket_url)
-            
-            if config.has_option('DEFAULT', 'auth_file_path'):
-                auth_file_path = config.get('DEFAULT', 'auth_file_path')
-                self.auth_file_path.setText(auth_file_path)
-            
-            if config.has_option('DEFAULT', 'sync_profile'):
-                sync_profile = config.get('DEFAULT', 'sync_profile')
-                # Find the index by data value
-                for i in range(self.sync_profile.count()):
-                    if self.sync_profile.itemData(i) == sync_profile:
-                        self.sync_profile.setCurrentIndex(i)
-                        break
-            
-            if config.has_option('DEFAULT', 'auto_cleanup_backed_files'):
-                auto_cleanup_str = config.get('DEFAULT', 'auto_cleanup_backed_files')
-                # Convert to boolean
-                if isinstance(auto_cleanup_str, str):
-                    auto_cleanup_value = auto_cleanup_str.lower() in ('true', '1', 'yes', 'on')
-                else:
-                    auto_cleanup_value = bool(auto_cleanup_str)
-                self.auto_cleanup_backed_files.setChecked(auto_cleanup_value)
-
-            # Load auto-calibration settings
-            if config.has_option('DEFAULT', 'min_files_per_master'):
-                min_files = config.getint('DEFAULT', 'min_files_per_master', fallback=3)
-                self.min_files_per_master.setValue(min_files)
-
-            if config.has_option('DEFAULT', 'auto_calibration_progress'):
-                progress_str = config.get('DEFAULT', 'auto_calibration_progress')
-                progress_value = progress_str.lower() in ('true', '1', 'yes', 'on')
-                self.auto_calibration_progress.setChecked(progress_value)
-                
-            if config.has_option('DEFAULT', 'pysiril_convert_timeout'):
-                convert_timeout = config.getint('DEFAULT', 'pysiril_convert_timeout', fallback=120)
-                self.pysiril_convert_timeout.setValue(convert_timeout)
-                
-            if config.has_option('DEFAULT', 'pysiril_stack_timeout'):
-                stack_timeout = config.getint('DEFAULT', 'pysiril_stack_timeout', fallback=300)
-                self.pysiril_stack_timeout.setValue(stack_timeout)
-                
-            if config.has_option('DEFAULT', 'pysiril_debug_logging'):
-                debug_logging_str = config.get('DEFAULT', 'pysiril_debug_logging')
-                debug_logging_value = debug_logging_str.lower() in ('true', '1', 'yes', 'on')
-                self.pysiril_debug_logging.setChecked(debug_logging_value)
-                
-            if config.has_option('DEFAULT', 'frame_processing_method'):
-                frame_method = config.get('DEFAULT', 'frame_processing_method')
-                index = self.frame_processing_method.findText(frame_method)
-                if index >= 0:
-                    self.frame_processing_method.setCurrentIndex(index)
-            
-            # Load SFTP settings
-            sftp = get_sftp_settings()
-            self.sftp_username.setText(sftp['username'])
-            self.sftp_password.setText(sftp['password'])
-            self.sftp_key_path.setText(sftp['key_path'])
-            self.sftp_remote_path.setText(sftp['remote_path'])
-            self.sftp_port.setValue(sftp['port'])
-            self.sftp_strict_host_keys.setChecked(sftp['strict_host_keys'])
-            
-            # Load Celestron Origin settings
-            if config.has_option('DEFAULT', 'celestron_hostname'):
-                celestron_hostname = config.get('DEFAULT', 'celestron_hostname')
-                self.celestron_hostname.setText(celestron_hostname)
-            
-            # Load FITS compression settings
-            if config.has_option('DEFAULT', 'compress_fits'):
-                compress_fits_str = config.get('DEFAULT', 'compress_fits')
-                compress_fits_value = compress_fits_str.lower() in ('true', '1', 'yes', 'on')
-                self.compress_fits.setChecked(compress_fits_value)
-            
             if config.has_option('DEFAULT', 'compression_algorithm'):
                 compression_algorithm = config.get('DEFAULT', 'compression_algorithm', fallback='fits_gzip2')
                 if compression_algorithm in ('auto', 'fits_gzip1', 'fits_rice'):
@@ -728,53 +577,87 @@ class ConfigWidget(QWidget):
                 index = self.compression_algorithm.findText(compression_algorithm)
                 if index >= 0:
                     self.compression_algorithm.setCurrentIndex(index)
-            
-            if config.has_option('DEFAULT', 'compression_level'):
-                compression_level = config.getint('DEFAULT', 'compression_level', fallback=6)
-                self.compression_level.setValue(compression_level)
-            
-            if config.has_option('DEFAULT', 'verify_compression'):
-                verify_compression_str = config.get('DEFAULT', 'verify_compression')
-                verify_compression_value = verify_compression_str.lower() in ('true', '1', 'yes', 'on')
-                self.verify_compression.setChecked(verify_compression_value)
-            
-            if config.has_option('DEFAULT', 'min_compression_size'):
-                min_compression_size = config.getint('DEFAULT', 'min_compression_size', fallback=1024)
-                self.min_compression_size.setValue(min_compression_size)
-                
-            logger.debug("Settings loaded from astrofiler.ini!")
-            
-        except Exception as e:
-            logger.error(f"Error loading settings: {e}")
+
+            logger.debug("Library settings loaded")
+
+        except Exception:
+            logger.exception("Error loading settings")
             # Use default values if loading fails
             self.reset_settings()
-    
+        finally:
+            self._loading = False
+            self._autosave.resync()
+
+    def _load_suppress_delete_warnings(self, config) -> None:
+        if not hasattr(self, 'suppress_delete_warnings'):
+            return
+        if config.has_option('DEFAULT', 'suppress_delete_warnings'):
+            raw = config.get('DEFAULT', 'suppress_delete_warnings')
+            logger.debug(f"Raw suppress_delete_warnings value from INI: '{raw}'")
+            self.suppress_delete_warnings.setChecked(_is_on(raw))
+            logger.debug(f"Checkbox set to: {self.suppress_delete_warnings.isChecked()}")
+        else:
+            logger.debug("suppress_delete_warnings not found in INI file, setting to False")
+            self.suppress_delete_warnings.setChecked(False)
+
+    def _load_cloud_settings(self, config) -> None:
+        if config.has_option('DEFAULT', 'cloud_vendor'):
+            index = self.cloud_vendor.findText(config.get('DEFAULT', 'cloud_vendor'))
+            if index >= 0:
+                self.cloud_vendor.setCurrentIndex(index)
+
+        if config.has_option('DEFAULT', 'sync_profile'):
+            sync_profile = config.get('DEFAULT', 'sync_profile')
+            # Find the index by data value
+            for i in range(self.sync_profile.count()):
+                if self.sync_profile.itemData(i) == sync_profile:
+                    self.sync_profile.setCurrentIndex(i)
+                    break
+
+    def _load_telescope_settings(self, config) -> None:
+        self.celestron_hostname.setText(config.get('DEFAULT', 'celestron_hostname', fallback=''))
+
+        self.sftp_username.setText(config.get('DEFAULT', 'sftp_username', fallback=''))
+        self.sftp_key_path.setText(config.get('DEFAULT', 'sftp_key_path', fallback=''))
+        self.sftp_remote_path.setText(config.get('DEFAULT', 'sftp_remote_path', fallback='/'))
+        port_text = config.get('DEFAULT', 'sftp_port', fallback='22').strip()
+        self.sftp_port.setValue(int(port_text) if port_text.isdigit() else 22)
+        self.sftp_strict_host_keys.setChecked(_is_on(config.get('DEFAULT', 'sftp_strict_host_keys', fallback='False')))
+        self._loaded_sftp_password = get_sftp_password()
+        self.sftp_password.setText(self._loaded_sftp_password)
+
+    def on_theme_changed(self, theme_name):
+        """Apply the chosen theme straight away"""
+        from .main_window import detect_system_theme, get_dark_stylesheet, get_light_stylesheet
+        dark = theme_name == "Dark" or (theme_name == "Auto" and detect_system_theme())
+        QApplication.instance().setStyleSheet(get_dark_stylesheet() if dark else get_light_stylesheet())
+
     def reset_settings(self):
+        self.theme.setCurrentText("Dark")
         # Reset to default values
-        self.source_path.setText("REPOSITORY.incoming/")
-        self.repo_path.setText("REPOSITORY/")
+        self.source_path.setText("")
+        self.repo_path.setText("")
+        self.temp_path.setText("")
         self.refresh_on_startup.setChecked(True)
         self.save_modified_headers.setChecked(False)
-        self.theme.setCurrentIndex(0)
-        self.font_size.setValue(10)
-        self.grid_size.setValue(64)
         self.fits_viewer_path.setText("")
-        self.siril_cli_path.setText("")
         self.suppress_delete_warnings.setChecked(False)
         self.cloud_vendor.setCurrentIndex(0)
-        self.bucket_url.setText("astrofiler-repository")
+        self.bucket_url.setText("galileo-repository")
         self.auth_file_path.setText("")
         self.sync_profile.setCurrentIndex(0)  # Default to Complete Sync
         self.auto_cleanup_backed_files.setChecked(False)
-        
+
         # Auto-calibration defaults
         self.min_files_per_master.setValue(3)
         self.auto_calibration_progress.setChecked(True)
-        self.frame_processing_method.setCurrentText("PySiril")
-        self.pysiril_convert_timeout.setValue(120)
-        self.pysiril_stack_timeout.setValue(300)
-        self.pysiril_debug_logging.setChecked(True)
-        
+
+        # Processing default
+        self.create_full_size_jpg.setChecked(False)
+
+        # Celestron Origin default
+        self.celestron_hostname.setText("")
+
         # SFTP defaults
         self.sftp_username.setText("")
         self.sftp_password.setText("")
@@ -782,65 +665,67 @@ class ConfigWidget(QWidget):
         self.sftp_remote_path.setText("/")
         self.sftp_port.setValue(22)
         self.sftp_strict_host_keys.setChecked(False)
-        
+
         # FITS compression defaults
         self.compress_fits.setChecked(False)
         self.compression_algorithm.setCurrentIndex(0)  # Reset to 'fits_gzip2'
         self.compression_level.setValue(6)
         self.verify_compression.setChecked(True)
         self.min_compression_size.setValue(1024)
-    
+
+    def browse_sftp_key(self):
+        """Pick the private key file used to log in to the SFTP server."""
+        start = self.sftp_key_path.text().strip() or os.path.expanduser("~/.ssh")
+        path, _ = QFileDialog.getOpenFileName(self, "Select SFTP Private Key", start)
+        if path:
+            self.sftp_key_path.setText(path)
+            self._autosave.trigger()
+
     def browse_source_path(self):
         """Open directory dialog for source path"""
         directory = QFileDialog.getExistingDirectory(
-            self, 
-            "Select Source Directory", 
+            self,
+            "Select Source Directory",
             self.source_path.text() or os.path.expanduser("~")
         )
         if directory:
             self.source_path.setText(directory)
-    
+            self._autosave.trigger()
+
     def browse_repo_path(self):
         """Open directory dialog for repository path"""
         directory = QFileDialog.getExistingDirectory(
-            self, 
-            "Select Repository Directory", 
+            self,
+            "Select Repository Directory",
             self.repo_path.text() or os.path.expanduser("~")
         )
         if directory:
             self.repo_path.setText(directory)
-    
+            self._autosave.trigger()
+
     def browse_temp_path(self):
         """Open directory dialog for temporary files folder"""
         directory = QFileDialog.getExistingDirectory(
-            self, 
-            "Select Temporary Files Folder", 
+            self,
+            "Select Temporary Files Folder",
             self.temp_path.text() or os.path.expanduser("~")
         )
         if directory:
             self.temp_path.setText(directory)
-    
+            self._autosave.trigger()
+
     def browse_fits_viewer(self):
         """Open file dialog for FITS viewer executable"""
         file_path, _ = QFileDialog.getOpenFileName(
             self,
-            "Select FITS Viewer Executable",
+            "Select FITS Viewer (on macOS, the .app, e.g. Tenmon)",
             self.fits_viewer_path.text() or os.path.expanduser("~"),
             "Executable Files (*.exe);;All Files (*)" if os.name == 'nt' else "All Files (*)"
         )
         if file_path:
             self.fits_viewer_path.setText(file_path)
+            self._autosave.trigger()
 
-    def browse_siril_cli(self):
-        """Open file dialog for Siril CLI executable"""
-        file_path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Select Siril CLI Executable",
-            self.siril_cli_path.text() or os.path.expanduser("~"),
-            "Executable Files (*.exe);;All Files (*)" if os.name == 'nt' else "All Files (*)"
-        )
-        if file_path:
-            self.siril_cli_path.setText(file_path)
 
     def browse_auth_file(self):
         """Open file dialog for cloud authentication file"""
@@ -852,9 +737,10 @@ class ConfigWidget(QWidget):
         )
         if file_path:
             self.auth_file_path.setText(file_path)
+            self._autosave.trigger()
 
     def get_cloud_config(self):
-        """Get cloud configuration in format expected by astrofiler_cloud module"""
+        """Get cloud configuration in format expected by the cloud sync services"""
         return {
             'vendor': self.cloud_vendor.currentText(),
             'bucket_url': self.bucket_url.text().strip(),
@@ -863,23 +749,3 @@ class ConfigWidget(QWidget):
                 'auth_string': self.auth_file_path.text().strip()
             } if self.auth_file_path.text().strip() else {}
         }
-    
-    def on_theme_changed(self, theme_name):
-        """Handle theme changes"""
-        from .main_window import (
-            detect_system_theme,
-            get_dark_stylesheet,
-            get_light_stylesheet,
-        )
-        
-        app = QApplication.instance()
-        if theme_name == "Dark":
-            app.setStyleSheet(get_dark_stylesheet())
-        elif theme_name == "Light":
-            app.setStyleSheet(get_light_stylesheet())
-        elif theme_name == "Auto":
-            # Use system theme detection
-            if detect_system_theme():
-                app.setStyleSheet(get_dark_stylesheet())
-            else:
-                app.setStyleSheet(get_light_stylesheet())

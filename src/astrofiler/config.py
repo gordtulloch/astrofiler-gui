@@ -11,7 +11,23 @@ from enum import Enum
 from pathlib import Path
 
 from .exceptions import ConfigurationError
-from .paths import get_config_path
+from .credentials import SFTP_PASSWORD, protect_config_file, store_ini_secret
+from .credentials import get_sftp_settings as _sftp_settings
+from .paths import default_repo_folder, default_source_folder
+from .paths import get_config_path as _default_config_path
+
+
+_config_path_override: str | None = None
+
+
+def set_config_path(path) -> None:
+    """Point every later :func:`load_config` / :func:`save_config` at *path* (the commands' ``--config``)."""
+    global _config_path_override
+    _config_path_override = str(path) if path else None
+
+
+def get_config_path() -> Path:
+    return Path(_config_path_override) if _config_path_override else _default_config_path()
 
 
 class LogLevel(Enum):
@@ -292,3 +308,59 @@ def get_temp_folder() -> str:
     
     # Fall back to system temporary directory
     return tempfile.gettempdir()
+
+# ---------------------------------------------------------------------------
+# astrofiler.ini, as the Library code reads and writes it
+# ---------------------------------------------------------------------------
+
+def load_config(path=None) -> configparser.ConfigParser:
+    """The settings in astrofiler.ini, with ``repo`` and ``source`` filled in when unset."""
+    config = configparser.ConfigParser()
+    config.read(path or get_config_path(), encoding="utf-8")
+    for key, default in (("repo", default_repo_folder), ("source", default_source_folder)):
+        if not config.get("DEFAULT", key, fallback="").strip():
+            config.set("DEFAULT", key, default().replace("%", "%%"))
+    return config
+
+
+def save_config(config: configparser.ConfigParser, path=None) -> Path:
+    """Save *config*, keeping any other sections already in the file."""
+    target = Path(path) if path else get_config_path()
+    merged = configparser.ConfigParser(interpolation=None)  # other sections may hold '%'
+    merged.read(target, encoding="utf-8")
+    merged["DEFAULT"] = dict(config.defaults())
+    for section in config.sections():
+        merged[section] = dict(config.items(section, raw=True))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with open(target, "w", encoding="utf-8") as handle:
+        merged.write(handle)
+    return target
+
+
+def get_setting(key: str, fallback: str = "") -> str:
+    return load_config().get("DEFAULT", key, fallback=fallback).strip()
+
+
+def get_repository_path() -> str:
+    return get_setting("repo")
+
+
+def get_sftp_settings() -> dict:
+    """The SFTP server's connection settings, with its password."""
+    return {**_sftp_settings(str(get_config_path())), "password": get_sftp_password()}
+
+
+def get_sftp_password() -> str:
+    """The SFTP server password, from the keyring (or astrofiler.ini where there is none)."""
+    return _sftp_settings(str(get_config_path()))["password"]
+
+
+def set_sftp_password(password: str) -> None:
+    """Store the SFTP server password; an empty string clears it."""
+    path = get_config_path()
+    config = configparser.ConfigParser()
+    config.read(path, encoding="utf-8")
+    store_ini_secret(config, SFTP_PASSWORD, password)
+    with open(path, "w", encoding="utf-8") as handle:
+        config.write(handle)
+    protect_config_file(str(path))

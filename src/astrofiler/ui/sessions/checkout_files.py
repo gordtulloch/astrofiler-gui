@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2025-2026 Gord Tulloch
 from __future__ import annotations
 
 import gzip
@@ -5,6 +7,8 @@ import logging
 import os
 import shutil
 import sys
+
+from astrofiler.exceptions import LibraryError
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +29,7 @@ def _is_fits_tile_compressed(path: str) -> bool:
                     if bool(hdu.header.get('ZIMAGE', False)):
                         return True
                 except Exception:
+                    logger.debug("Could not read ZIMAGE from an HDU in %s", path, exc_info=True)
                     continue
     except Exception:
         return False
@@ -48,11 +53,11 @@ def get_decompressed_dest_path(dest_path: str) -> str:
     lower = dest_path.lower()
     if lower.endswith('.fits.fz'):
         return dest_path[:-3]  # strip .fz
-    if lower.endswith('.fit.fz') or lower.endswith('.fts.fz'):
+    if lower.endswith(('.fit.fz', '.fts.fz')):
         return dest_path[:-3]
     if lower.endswith('.fits.gz'):
         return dest_path[:-3]
-    if lower.endswith('.fit.gz') or lower.endswith('.fts.gz'):
+    if lower.endswith(('.fit.gz', '.fts.gz')):
         return dest_path[:-3]
     if lower.endswith('.gz'):
         return dest_path[:-3]
@@ -92,6 +97,7 @@ def decompress_to(src_path: str, dest_path: str) -> bool:
                             data_hdu = hdu
                             break
                     except Exception:
+                        logger.debug("Could not read data from an HDU in %s", src_path, exc_info=True)
                         continue
 
                 if data_hdu is None:
@@ -106,16 +112,15 @@ def decompress_to(src_path: str, dest_path: str) -> bool:
 
         if lower.endswith('.gz'):
             # stream-decompress
-            with gzip.open(src_path, 'rb') as f_in:
-                with open(dest_path, 'wb') as f_out:
-                    shutil.copyfileobj(f_in, f_out)
+            with gzip.open(src_path, 'rb') as f_in, open(dest_path, 'wb') as f_out:
+                shutil.copyfileobj(f_in, f_out)
             return True
 
         # Unknown compression
         return False
 
-    except Exception as e:
-        logger.error(f"Failed to decompress {src_path} -> {dest_path}: {e}")
+    except Exception:
+        logger.exception(f"Failed to decompress {src_path} -> {dest_path}")
         return False
 
 
@@ -125,23 +130,23 @@ def create_symlink(src_path: str, dest_path: str) -> bool:
             return True
         os.makedirs(os.path.dirname(dest_path), exist_ok=True)
 
-        # os.symlink needs no shell (paths are never interpreted as commands) and
-        # creates the same file symlink that `mklink` would on Windows.
+        if sys.platform == 'win32':
+            import subprocess
+
+            result = subprocess.run(
+                ["cmd", "/c", "mklink", dest_path, src_path],
+                capture_output=True,
+                text=True,
+            )
+            if result.returncode != 0:
+                raise LibraryError(f"mklink failed: {result.stderr}")
+            return True
+
         os.symlink(src_path, dest_path)
         return True
 
-    except OSError as e:
-        if sys.platform == 'win32' and getattr(e, 'winerror', None) == 1314:
-            logger.error(
-                f"Failed to create symlink {dest_path} -> {src_path}: Windows requires Developer Mode "
-                f"(Settings > System > For developers) or an elevated process to create symlinks. "
-                f"Use the 'copy files' option instead if that is not available."
-            )
-        else:
-            logger.error(f"Failed to create symlink {dest_path} -> {src_path}: {e}")
-        return False
-    except Exception as e:
-        logger.error(f"Failed to create symlink {dest_path} -> {src_path}: {e}")
+    except Exception:
+        logger.exception(f"Failed to create symlink {dest_path} -> {src_path}")
         return False
 
 
@@ -171,6 +176,6 @@ def materialize_file(*, src_path: str, dest_path: str, copy_files: bool, decompr
 
         return create_symlink(src_path, dest_path)
 
-    except Exception as e:
-        logger.error(f"Failed to materialize {src_path} -> {dest_path}: {e}")
+    except Exception:
+        logger.exception(f"Failed to materialize {src_path} -> {dest_path}")
         return False

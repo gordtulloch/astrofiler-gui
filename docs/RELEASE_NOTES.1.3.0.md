@@ -2,6 +2,11 @@
 
 Changes since **1.2.3**. Release date: _to be set when the release is tagged._
 
+## Also in 1.3.0: the Library rebuild
+
+The catalog, calibration, processing and screens were replaced with the later versions developed in the Galileo project. See the change log. Where it conflicts with the notes below (iTelescope, the photometry pipeline's settings, Siril settings), the change log is right.
+**Back up `astrofiler.db` before starting this version**: it is upgraded in place and older versions cannot use it afterwards.
+
 ## Highlights
 
 - **Variable-star photometry.** Mark targets as variable stars, then run an automated pipeline (calibrate → photometric stack → ensemble photometry against AAVSO comparison stars).

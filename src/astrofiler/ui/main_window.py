@@ -154,7 +154,31 @@ class AstroFilerGUI(QMainWindow):
         from .about_widget import AboutWidget
         self.about_widget = AboutWidget(version=VERSION)
         
+        self._status("Loading Calibration view...")
+        from .calibration_widget import CalibrationWidget
+        self.calibration_widget = CalibrationWidget()
+
+        self._status("Loading Masters view...")
+        from .masters_widget import MastersWidget
+        self.masters_widget = MastersWidget()
+
+        self._status("Loading Mappings view...")
+        from .mappings_dialog import MappingsWidget
+        self.mappings_widget = MappingsWidget()
+
+        self._status("Loading Cloud Sync view...")
+        from .cloud_sync_dialog import CloudSyncWidget
+        self.cloud_widget = CloudSyncWidget()
+
+        self._status("Loading Processing view...")
+        from .processing_page import ProcessingSettingsPage
+        self.processing_widget = ProcessingSettingsPage()
+
         # Set up widget connections for refreshing
+        self.images_widget.sessions_widget = self.sessions_widget
+        self.masters_widget.masters_changed.connect(self.sessions_widget.load_sessions_data)
+        self.mappings_widget.mappings_applied.connect(self.images_widget.load_fits_data)
+        self.cloud_widget.configure_requested.connect(lambda: self.switch_view(self.config_widget))
         # Allow merge widget to refresh images view after operations
         if hasattr(self.merge_widget, 'set_images_widget'):
             self.merge_widget.set_images_widget(self.images_widget)
@@ -168,6 +192,9 @@ class AstroFilerGUI(QMainWindow):
         self.stacked_widget.addWidget(self.log_widget)         # Index 5
         self.stacked_widget.addWidget(self.config_widget)      # Index 6
         self.stacked_widget.addWidget(self.about_widget)       # Index 7
+        for page in (self.calibration_widget, self.masters_widget, self.mappings_widget,
+                     self.cloud_widget, self.processing_widget):
+            self.stacked_widget.addWidget(page)
         
         # Set default view to Images
         self.stacked_widget.setCurrentIndex(0)
@@ -201,6 +228,14 @@ class AstroFilerGUI(QMainWindow):
         sessions_action.setShortcut('Ctrl+2')
         sessions_action.triggered.connect(lambda: self.switch_view(1))
         
+        calibration_action = view_menu.addAction('Cali&bration')
+        calibration_action.setShortcut('Ctrl+7')
+        calibration_action.triggered.connect(lambda: self.switch_view(self.calibration_widget))
+
+        masters_action = view_menu.addAction('M&asters')
+        masters_action.setShortcut('Ctrl+8')
+        masters_action.triggered.connect(lambda: self.switch_view(self.masters_widget))
+
         # Statistics view
         stats_action = view_menu.addAction('&Statistics')
         stats_action.setShortcut('Ctrl+4')
@@ -251,6 +286,9 @@ class AstroFilerGUI(QMainWindow):
         config_action = tools_menu.addAction('&Configuration...')
         config_action.setShortcut('Ctrl+,')
         config_action.triggered.connect(lambda: self.switch_view(6))
+
+        processing_action = tools_menu.addAction('&Processing Settings...')
+        processing_action.triggered.connect(lambda: self.switch_view(self.processing_widget))
         
         # Help Menu
         help_menu = menubar.addMenu('&Help')
@@ -358,38 +396,29 @@ class AstroFilerGUI(QMainWindow):
         except Exception:
             pass
 
-    def switch_view(self, index):
-        """Switch to the specified view"""
-        self.stacked_widget.setCurrentIndex(index)
-        
-        # Update status bar to show current view
-        view_names = ['Images', 'Sessions', 'Merge', 'Statistics', 'Duplicates', 'Log', 'Configuration', 'About']
-        self.status_bar.showMessage(f"Current View: {view_names[index]}")
-        
-        # Update window title to include current view
-        self.setWindowTitle(f"AstroFiler - {view_names[index]}")
+    def switch_view(self, view):
+        """Switch to a view, given by its index in the stack or its widget"""
+        if isinstance(view, int):
+            view = self.stacked_widget.widget(view)
+        self.stacked_widget.setCurrentWidget(view)
+        name = {
+            self.images_widget: 'Images', self.sessions_widget: 'Sessions', self.merge_widget: 'Merge',
+            self.stats_widget: 'Statistics', self.duplicates_widget: 'Duplicates', self.log_widget: 'Log',
+            self.config_widget: 'Configuration', self.about_widget: 'About', self.calibration_widget: 'Calibration',
+            self.masters_widget: 'Masters', self.mappings_widget: 'Mappings', self.cloud_widget: 'Cloud Sync',
+            self.processing_widget: 'Processing Settings',
+        }[view]
+        self.status_bar.showMessage(f"Current View: {name}")
+        self.setWindowTitle(f"AstroFiler - {name}")
 
     def refresh_current_view(self):
         """Refresh the currently active view"""
-        current_index = self.stacked_widget.currentIndex()
-        current_widget = self.stacked_widget.currentWidget()
-        
-        # Call refresh method based on current view
-        if current_index == 0:  # Images
-            if hasattr(current_widget, 'load_fits_data'):
-                current_widget.load_fits_data()
-        elif current_index == 1:  # Sessions
-            if hasattr(current_widget, 'load_sessions_data'):
-                current_widget.load_sessions_data()
-        elif current_index == 3:  # Stats
-            if hasattr(current_widget, 'load_stats_data'):
-                current_widget.load_stats_data()
-        elif current_index == 4:  # Duplicates
-            if hasattr(current_widget, 'refresh_duplicates'):
-                current_widget.refresh_duplicates()
-        elif current_index == 5:  # Log
-            if hasattr(current_widget, 'load_log_content'):
-                current_widget.load_log_content()
+        current = self.stacked_widget.currentWidget()
+        for method in ('load_fits_data', 'load_sessions_data', 'load_stats_data', 'refresh_duplicates',
+                       'load_log_content', 'refresh'):
+            if hasattr(current, method):
+                getattr(current, method)()
+                return
 
     def refresh_stats(self):
         """Refresh statistics by forcing a cache refresh"""
@@ -428,26 +457,12 @@ class AstroFilerGUI(QMainWindow):
             QMessageBox.warning(self, "Error", f"Could not open download dialog: {e}")
 
     def open_mappings_dialog(self):
-        """Open the field mappings dialog"""
-        try:
-            if hasattr(self.images_widget, 'open_mappings_dialog'):
-                self.images_widget.open_mappings_dialog()
-            else:
-                QMessageBox.information(self, "Info", "Mappings dialog will be implemented in the images widget.")
-        except Exception as e:
-            logger.error(f"Error in open_mappings_dialog: {e}")
-            QMessageBox.warning(self, "Error", f"Could not open mappings dialog: {e}")
+        """Show the field mappings view"""
+        self.switch_view(self.mappings_widget)
 
     def open_cloud_sync_dialog(self):
-        """Open the Cloud Sync dialog"""
-        try:
-            logger.info("Opening Cloud Sync dialog")
-            from .cloud_sync_dialog import CloudSyncDialog
-            dialog = CloudSyncDialog(self)
-            dialog.exec()
-        except Exception as e:
-            logger.error(f"Error in open_cloud_sync_dialog: {e}")
-            QMessageBox.warning(self, "Error", f"Could not open Cloud Sync dialog: {e}")
+        """Show the Cloud Sync view"""
+        self.switch_view(self.cloud_widget)
 
     def open_wiki(self):
         """Open the AstroFiler Wiki in the default web browser"""
@@ -516,12 +531,9 @@ class AstroFilerGUI(QMainWindow):
         self.move(window_geometry.topLeft())
     
     def apply_initial_theme(self):
-        """Apply dark theme as default"""
-        app = QApplication.instance()
-        app.setStyleSheet(get_dark_stylesheet())
-        self.current_theme = "Dark"
-        if hasattr(self, 'config_widget'):
-            self.config_widget.theme.setCurrentText("Dark")
+        """Apply the saved theme (dark unless chosen otherwise)"""
+        self.current_theme = self.config_widget.theme.currentText()
+        self.config_widget.on_theme_changed(self.current_theme)
 
     def showEvent(self, event):
         """Handle show events"""

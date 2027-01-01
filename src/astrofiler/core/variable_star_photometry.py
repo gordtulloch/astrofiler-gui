@@ -1,5 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2025-2026 Gord Tulloch
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import urllib.parse
@@ -37,7 +40,9 @@ class VariableStarPhotometryOptions:
 
 
 def _fetch_json(url: str, timeout_s: float = 30.0) -> dict:
-    req = urllib.request.Request(url, headers={"User-Agent": "AstroFiler/1.3"})
+    if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+        raise ValueError(f"Refusing to fetch non-HTTP(S) URL: {url!r}")
+    req = urllib.request.Request(url, headers={"User-Agent": "AstroFiler"})
     with urllib.request.urlopen(req, timeout=timeout_s) as resp:
         payload = resp.read().decode("utf-8")
     return json.loads(payload)
@@ -142,6 +147,7 @@ def match_catalog_to_sources(
             ra = float(star["ra"])
             dec = float(star["dec"])
         except Exception:
+            logger.debug("Skipping catalog entry with unusable ra/dec: %r", star, exc_info=True)
             continue
         sky = SkyCoord(ra=ra * u.deg, dec=dec * u.deg, frame="icrs")
         x, y = wcs.world_to_pixel(sky)
@@ -169,7 +175,7 @@ def ensemble_fit(
     instrumental_mags: np.ndarray,
     catalog_mags: np.ndarray,
 ) -> tuple[np.poly1d, np.ndarray]:
-    fit, residuals, rank, singular_values, rcond = np.polyfit(
+    fit, residuals, _rank, _singular_values, _rcond = np.polyfit(
         instrumental_mags, catalog_mags, 1, full=True
     )
     return np.poly1d(fit), residuals
@@ -269,13 +275,10 @@ def run_variable_star_photometry(
             check_mag = float(fit_fn(float(check_rows[0]["instrumental_mag"])))
 
     # Observation date for AAVSO summary
-    obs_dt = None
     date_obs = header.get("DATE-OBS")
     if date_obs:
-        try:
-            obs_dt = datetime.fromisoformat(str(date_obs).replace("Z", "+00:00"))
-        except Exception:
-            obs_dt = None
+        with contextlib.suppress(Exception):
+            datetime.fromisoformat(str(date_obs))
 
     return {
         "star_name": star_name,

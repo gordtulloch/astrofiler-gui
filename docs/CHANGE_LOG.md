@@ -2,6 +2,13 @@
 
 ## Version 1.3.0 (unreleased)
 
+- **Library rebuilt on the Galileo project's current code.** The catalog, ingest, sessions, calibration, masters, processing and screens are replaced with Galileo's later versions, adapted to `astrofiler.ini`, AstroFiler's paths and keyring. New views: **Calibration**, **Masters**, **Mappings** and **Cloud Sync** (previously dialogs or missing) and **Processing Settings** (Siril 1.4 or the built-in engine, with finishing recipes).
+- **Your catalog is upgraded on first start** (migrations 013-019). Back up `astrofiler.db` first: an older AstroFiler cannot use the upgraded file.
+- **Calibration change**: a dark master already contains the bias, so light frames now have the dark *or* the bias subtracted, never both. Calibrated frames made before this can differ slightly if re-made.
+- **Seestar frames count as calibrated only when downloaded from the Seestar.** Telescope and camera names are still standardised, and object folders keep their spaces.
+- **Siril settings moved** from Configuration to Processing Settings. The unused Font Size and Grid Icon Size settings are gone.
+- **Not included**: automatic stacking when idle (it relies on Galileo controlling the camera).
+- **XISF headers** are parsed with `defusedxml` (new dependency), and FITS compression keeps HISTORY, COMMENT and extension data.
 - **iTelescope downloading removed**: it no longer works by any method. Already-downloaded iTelescope frames are still treated as calibrated.
 - **`requirements.txt` removed**: dependencies are listed only in `pyproject.toml`; install with `pip install -e .`. An upgrade script from an earlier version may report that the file is missing; run the upgrade again.
 - **Licence metadata**: `pyproject.toml` now says GPL-3.0, matching `LICENSE` (it said MIT).

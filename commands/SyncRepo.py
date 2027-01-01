@@ -1,100 +1,79 @@
-#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2025-2026 Gord Tulloch
+
 """
-SyncRepo.py - Command line utility to synchronize repository database with existing files
+commands.sync_repo - Command line utility to synchronize repository database with existing files
 
 This script scans the repository folder for existing FITS and XISF files and updates the database
 to match the actual files on disk. It does not move any files but ensures the database accurately
 reflects what's currently in the repository.
 
 Usage:
-    python SyncRepo.py [options]
+    python -m commands.sync_repo [options]
 
 Options:
     -h, --help      Show this help message and exit
     -v, --verbose   Enable verbose logging
-    -c, --config    Path to configuration file (default: astrofiler.ini in the AstroFiler app directory)
+    -c, --config    Path to configuration file (default: astrofiler.ini in the AstroFiler config folder)
     -r, --repo      Override repository folder path
     -n, --clear     Clear database before sync (recommended for clean sync)
 
 Requirements:
-    - astrofiler.ini configuration file
+    - astrofiler.ini configuration file (Options > Library)
     - Valid repository folder path
     - Write permissions to repository folder
 
 Example:
     # Sync repository with default settings
-    python SyncRepo.py
-    
+    python -m commands.sync_repo
+
     # Sync with verbose output and clear database first
-    python SyncRepo.py -v -n
-    
+    python -m commands.sync_repo -v -n
+
     # Sync with custom config file
-    python SyncRepo.py -c /path/to/config.ini
-    
+    python -m commands.sync_repo -c /path/to/config.ini
+
     # Sync specific repository folder
-    python SyncRepo.py -r /path/to/repository
+    python -m commands.sync_repo -r /path/to/repository
 """
 
 import argparse
-import configparser
 import logging
 import os
 import sys
 from datetime import datetime
 
-# Configure Python path for new package structure - must be before any astrofiler imports
-project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-src_path = os.path.join(project_root, 'src')
-
-# Ensure src path is first in path to avoid conflicts with root astrofiler.py
-if src_path in sys.path:
-    sys.path.remove(src_path)
-sys.path.insert(0, src_path)
-from astrofiler.paths import DEFAULT_CONFIG_PATH, default_repo_folder, get_log_path
-
-
-def ensure_astrofiler_imports():
-    """Ensure astrofiler package can be imported correctly from src directory"""
-    global src_path
-    if src_path not in sys.path:
-        sys.path.insert(0, src_path)
-
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # not first: astrofiler.py would shadow the package
+import setup_path  # noqa: F401 - puts src/ on the import path
 from astrofiler.core import fitsProcessing
+from astrofiler.core.reconcile import reconcile
 from astrofiler.database import setup_database
+
+from commands._common import get_log_path, load_config
 
 
 def setup_logging(verbose=False):
     """Setup logging configuration."""
     level = logging.DEBUG if verbose else logging.INFO
     format_str = '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-    
-    # Configure logging - using central astrofiler.log
+
+    # Configure logging - using central library.log
     logging.basicConfig(
         level=level,
         format=format_str,
         handlers=[
-            logging.FileHandler(get_log_path(), mode='a'),
+            logging.FileHandler(get_log_path(), mode='a', encoding='utf-8'),
             logging.StreamHandler(sys.stdout)
         ]
     )
-    
-    return logging.getLogger(__name__)
 
-def load_config(config_path):
-    """Load configuration from file."""
-    config = configparser.ConfigParser()
-    
-    if not os.path.exists(config_path):
-        raise FileNotFoundError(f"Configuration file not found: {config_path}")
-    
-    config.read(config_path)
-    return config
+    return logging.getLogger(__name__)
 
 def validate_paths(repo_folder):
     """Validate repository folder path."""
     if not os.path.exists(repo_folder):
         raise FileNotFoundError(f"Repository folder does not exist: {repo_folder}")
-    
+
     # Check write permissions
     if not os.access(repo_folder, os.W_OK):
         raise PermissionError(f"No write permission for repository folder: {repo_folder}")
@@ -106,122 +85,81 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-    python SyncRepo.py                     # Sync with default settings
-    python SyncRepo.py -v                  # Verbose output
-    python SyncRepo.py -c custom.ini       # Custom config file
-    python SyncRepo.py -r /path/to/repo    # Override repository folder
-    python SyncRepo.py -n                  # Clear database before sync
+    python -m commands.sync_repo                     # Sync with default settings
+    python -m commands.sync_repo -v                  # Verbose output
+    python -m commands.sync_repo -c custom.ini       # Custom config file
+    python -m commands.sync_repo -r /path/to/repo    # Override repository folder
         """
     )
-    
+
     parser.add_argument('-v', '--verbose', action='store_true',
                         help='Enable verbose logging')
-    parser.add_argument('-c', '--config', default=DEFAULT_CONFIG_PATH,
-                        help='Path to configuration file (default: astrofiler.ini in the AstroFiler app directory)')
+    parser.add_argument('-c', '--config', default=None,
+                        help='Path to configuration file (default: astrofiler.ini in the AstroFiler config folder)')
     parser.add_argument('-r', '--repo',
                         help='Override repository folder path')
     parser.add_argument('-n', '--clear', action='store_true',
-                        help="Clear database before sync (recommended for clean sync)")
-    
+                        help="Accepted for old scripts; the catalog is no longer cleared")
+
     args = parser.parse_args()
-    
+
     # Setup logging
     logger = setup_logging(args.verbose)
-    
+
     try:
         logger.info("=== AstroFiler Repository Sync Starting ===")
-        logger.info(f"Started at: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-        
-        # Ensure imports work correctly
-        ensure_astrofiler_imports()
-        
+        logger.info(f"Started at: {datetime.now().astimezone().strftime('%Y-%m-%d %H:%M:%S')}")
+
+
         # Load configuration
-        logger.info(f"Loading configuration from: {args.config}")
+        logger.info(f"Loading configuration from: {args.config or 'astrofiler.ini'}")
         config = load_config(args.config)
-        
+
         # Get repository folder path
-        repo_folder = args.repo or config.get('DEFAULT', 'repo', fallback=default_repo_folder())
-        
+        repo_folder = args.repo or config.get('DEFAULT', 'repo', fallback='.')
+
         # Convert to absolute path
         repo_folder = os.path.abspath(repo_folder)
-        
+
         logger.info(f"Repository folder: {repo_folder}")
-        logger.info(f"Clear database: {args.clear}")
-        
+
         # Validate paths
         validate_paths(repo_folder)
-        
+
         # Setup database
         logger.info("Setting up database...")
         setup_database()
-        
-        # If clear mode requested, clear the database tables first
+
         if args.clear:
-            logger.info("Clear mode detected - clearing database tables...")
-            try:
-                from astrofiler.models import fitsFile, fitsSession
-                
-                # Clear all tables in dependency order
-                logger.info("Clearing fitsFile table...")
-                fitsFile.delete().execute()
-                
-                logger.info("Clearing fitsSession table...")
-                fitsSession.delete().execute()
-                               
-                logger.info("Database tables cleared successfully for sync.")
-                
-            except Exception as e:
-                logger.error(f"Error clearing database tables: {e}")
-                raise
-        
+            logger.warning("--clear no longer clears the catalog: records are kept so that hidden frames and "
+                           "their history are not lost. Syncing without clearing.")
+
         # Create processor instance
         processor = fitsProcessing()
-        
+
         # Override repository folder path if specified
         if args.repo:
             processor.repoFolder = repo_folder
-        
-        # Process files - scan the repository folder instead of source folder
+
         logger.info("Starting repository sync...")
-        
-        result = processor.registerFitsImages(
-            moveFiles=False,  # Never move files during sync
-            progress_callback=None,  # Disabled for non-interactive use
-            source_folder=repo_folder  # Use repository folder as source
-        )
-        
-        # Handle the new tuple return format (registered_files, duplicate_count)
-        if isinstance(result, tuple):
-            registered_files, duplicate_count = result
-        else:
-            # Backward compatibility for old return format
-            registered_files = result
-            duplicate_count = 0
-        
-        # Report results
-        logger.info("=== Repository Sync Complete ===")
-        logger.info(f"Files synchronized: {len(registered_files)}")
-        if duplicate_count > 0:
-            logger.info(f"Duplicate files skipped: {duplicate_count}")
-        
-        if len(registered_files) == 0:
-            if duplicate_count > 0:
-                logger.warning(f"No new FITS/XISF files synchronized! {duplicate_count} duplicate files were skipped.")
-            else:
-                logger.warning("No FITS or XISF files found to synchronize!")
+        report = reconcile(processor.file_processor)
+
+        logger.info("=== Repository Sync Complete ===\n%s", report.summary())
+        if report.details():
+            logger.info(report.details())
+        if not report.scanned:
+            logger.warning("No FITS or XISF files found to synchronize!")
             return 1
-        else:
-            logger.info("Repository sync completed successfully!")
-            return 0
-            
+        return 0
+
     except KeyboardInterrupt:
         logger.info("Operation cancelled by user (Ctrl+C)")
         return 1
-    except Exception as e:
-        logger.error(f"Error during repository sync: {e}")
+    except Exception:
+        logger.exception("Error during repository sync")
         if args.verbose:
             import traceback
-            logger.error(traceback.format_exc())
+            logger.exception(traceback.format_exc())
         return 1
 
 if __name__ == "__main__":

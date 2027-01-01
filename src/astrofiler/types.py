@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2025-2026 Gord Tulloch
 """
 Type definitions for AstroFiler application.
 
@@ -6,11 +8,11 @@ This module provides type aliases and protocols for better type safety.
 
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Protocol, Union
+from typing import Any, Protocol
 
 # Type aliases for common data structures
 FitsHeaderDict = dict[str, Any]
-FilePath = Union[str, Path]
+FilePath = str | Path
 SessionId = str
 FileId = str
 QualityMetrics = dict[str, float]
@@ -67,9 +69,8 @@ class SessionInfo(Protocol):
     instrument: str
     date: datetime
     file_count: int
-    
+
 # Processing callbacks
-ProgressCallback = Protocol
 
 class ProgressCallback(Protocol):
     """Protocol for progress reporting callbacks."""

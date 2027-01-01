@@ -1,13 +1,15 @@
-#!/usr/bin/env python3
-r"""Photometry.py - Command line utility for automated aperture photometry on FITS/XISF images.
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2025-2026 Gord Tulloch
+
+r"""commands.photometry - Command line utility for automated aperture photometry on FITS/XISF images.
 
 This is an initial v1.3.0 scaffold: it performs instrumental aperture photometry
 and writes a CSV per input image.
 
 Examples:
-    .venv\Scripts\python commands\Photometry.py path\to\image.fits
-    .venv\Scripts\python commands\Photometry.py path\to\image.xisf --aperture 5
-    .venv\Scripts\python commands\Photometry.py path\to\folder --glob "*_astro.fits"
+    .venv\Scripts\python commands\commands.photometry path\to\image.fits
+    .venv\Scripts\python commands\commands.photometry path\to\image.xisf --aperture 5
+    .venv\Scripts\python commands\commands.photometry path\to\folder --glob "*_astro.fits"
 """
 
 import argparse
@@ -15,15 +17,9 @@ import logging
 import os
 import sys
 
-# Configure Python path for new package structure - must be before any astrofiler imports
-project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-src_path = os.path.join(project_root, "src")
-
-# Ensure src path is first in path to avoid conflicts with root astrofiler.py
-if src_path in sys.path:
-    sys.path.remove(src_path)
-sys.path.insert(0, src_path)
-from astrofiler.paths import get_log_path
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # not first: astrofiler.py would shadow the package
+import setup_path  # noqa: F401 - puts src/ on the import path
+from commands._common import get_log_path
 
 
 def setup_logging(verbose: bool = False) -> logging.Logger:
@@ -33,7 +29,7 @@ def setup_logging(verbose: bool = False) -> logging.Logger:
         level=level,
         format=format_str,
         handlers=[
-            logging.FileHandler(get_log_path(), mode="a"),
+            logging.FileHandler(get_log_path(), mode='a', encoding='utf-8'),
             logging.StreamHandler(sys.stdout),
         ],
         force=True,
@@ -125,7 +121,7 @@ def main() -> int:
         in_path = path
         if path.lower().endswith(".xisf"):
             logger.info(f"Converting XISF to FITS: {path}")
-            in_path = fp.convertXisfToFits(path, outputFile=None)
+            in_path = fp.convertXisfToFits(path)
             if not in_path or not os.path.exists(in_path):
                 logger.error(f"Failed to convert XISF: {path}")
                 continue

@@ -169,6 +169,11 @@ def _show_splash(app):
 
 def main() -> int:
     """Launch the AstroFiler GUI. Returns the process exit code."""
+    if getattr(sys, "frozen", False) and sys.argv[1:2] == ["--auto-calibration"]:
+        # The Calibration screen runs the command in a child process; a frozen build has no `python -m`
+        from commands import AutoCalibration
+        sys.argv = [sys.argv[0], *sys.argv[2:]]
+        return AutoCalibration.main() or 0
     _configure_logging()
 
     try:

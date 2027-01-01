@@ -124,6 +124,10 @@ class DatabaseManager:
                 
                 # Create tables if they don't exist (initial setup)
                 self.db.create_tables([fitsFile, fitsSession, Mapping, Masters, VariableStars], safe=True)
+
+                # A crash mid-move must not leave files and catalog disagreeing
+                from astrofiler.core.archive import recover_pending
+                recover_pending()
                 
                 self.db.close()
                 self.logger.info("Database setup complete with peewee-migrate. Tables created/updated.")
@@ -465,6 +469,18 @@ def get_db_manager() -> DatabaseManager:
     return _default_db_manager
 
 # Backwards compatibility functions
+def init_db(path) -> None:
+    """Point the catalog at the SQLite file *path*, bring its schema up to date and leave it open."""
+    manager = get_db_manager()
+    if not manager.db.is_closed():
+        manager.db.close()
+    manager.db.init(str(path), pragmas={"journal_mode": "wal", "foreign_keys": 1, "busy_timeout": 5000})
+    # The router remembers the history table of the file it first saw
+    manager.router = Router(manager.db, migrate_dir=str(manager.migrations_dir))
+    manager.setup_database()
+    manager.db.connect(reuse_if_open=True)
+
+
 def setup_database() -> bool:
     """Initialize database with peewee-migrate for version control and migrations."""
     return get_db_manager().setup_database()

@@ -51,15 +51,16 @@ def test_calibrate_light_frame_uses_flatdark_for_flat_correction(tmp_path):
     )
 
     assert result.get('success') is True
-    assert any(step.startswith('FLATDARK:') for step in result['calibration_steps'])
-    assert 'flat-dark corrected' in result['calibration_steps'][-1]
+    # The dark already holds the bias: only one of the two is taken off the light
+    assert 'flat-dark subtracted' in result['calibration_steps'][-1]
+    assert not any(step.startswith('BIAS:') for step in result['calibration_steps'])
 
     with fits.open(result['output_path']) as hdul:
         data = hdul[0].data.astype(np.float64)
         header = hdul[0].header
 
-    expected_light = np.array([[92.0, 92.0], [92.0, 92.0]])
-    expected_flat = np.array([[17.0, 19.0], [21.0, 23.0]])
+    expected_light = np.array([[90.0, 90.0], [90.0, 90.0]])
+    expected_flat = np.array([[15.0, 17.0], [19.0, 21.0]])
     expected = expected_light / (expected_flat / expected_flat.mean())
 
     np.testing.assert_allclose(data, expected, rtol=0, atol=1e-5)

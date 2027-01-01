@@ -1,153 +1,122 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2025-2026 Gord Tulloch
 """
 Advanced Master Calibration Frame Management Module
 
 This module provides advanced master calibration frame operations including:
-- PySiril integration for high-quality master frame creation
+- Astropy-based sigma-clipped and simple-average master frame creation
 - Intelligent matching of master frames to sessions
 - Validation and quality assessment of master frames
 - Cleanup and maintenance operations
 - Statistics and analytics for master frame management
-
-Note: PySiril requires manual installation from https://gitlab.com/free-astro/pysiril/-/releases
-If PySiril is not available, falls back to astropy-based simple averaging.
 """
 
-import configparser
 import datetime
-import hashlib
 import logging
 import os
+import re
+
+from astrofiler.config import load_config as load_library_config
 
 try:
     import winreg  # For checking Windows Developer Mode
 except ImportError:
-    winreg = None  # Not on Windows
+    winreg = None  # type: ignore[assignment]  # Not on Windows
 from collections.abc import Callable
 from typing import Any
 
+from astrofiler.core import archive, galuid, lineage
+from astrofiler.core.master_maintenance import (
+    MasterMaintenanceMixin,
+)
+from astrofiler.core.master_stacking import (
+    MasterStackingMixin,
+)
+from astrofiler.core.session_processing import flat_exposures
+from astrofiler.core.utils import session_to_calibration_criteria
+
 from ..models import Masters, fitsFile, fitsSession
-from ..paths import default_repo_folder, get_config_path
-from .utils import fits_image_data
+from ..models.fits_file import HIDDEN_STACKED
+from ..models.source_file import STACKED_FROM
 
 logger = logging.getLogger(__name__)
 
-# Configure SEP to handle crowded star fields better
-try:
-    import sep
-    # Increase the default sub-object limit to handle dense star fields.
-    # The default is 1024; we set it higher to avoid deblending overflow on
-    # crowded fields (the error manifests as a TypeError in astroalign).
-    sep.set_sub_object_limit(65536)
-    logger.info(f"SEP sub-object limit set to {sep.get_sub_object_limit()}")
-except ImportError:
-    pass  # SEP not available; astroalign will still work but may fail on crowded fields
-except Exception as e:
-    logger.warning(f"Could not configure SEP settings: {e}")
-
-
-def configure_sep_for_crowded_fields() -> bool:
-    """Raise the SEP sub-object limit to handle very crowded star fields."""
-    try:
-        import sep
-        sep.set_sub_object_limit(131072)
-        logger.info(f"SEP configured for crowded fields with sub-object limit: {sep.get_sub_object_limit()}")
-        return True
-    except ImportError:
-        logger.warning("SEP not available - cannot configure for crowded fields")
-        return False
-    except Exception as e:
-        logger.error(f"Failed to configure SEP for crowded fields: {e}")
-        return False
-
-
-def reset_sep_defaults() -> bool:
-    """Reset SEP sub-object limit back to the module-level default (65536)."""
-    try:
-        import sep
-        sep.set_sub_object_limit(65536)
-        logger.info(f"SEP reset to defaults with sub-object limit: {sep.get_sub_object_limit()}")
-        return True
-    except ImportError:
-        return False
-    except Exception as e:
-        logger.error(f"Failed to reset SEP settings: {e}")
-        return False
-
-
-def check_symlink_support():
-    """Check if symbolic links are supported on this system."""
-    try:
-        # Try creating a test symlink
-        import tempfile
-        with tempfile.TemporaryDirectory() as temp_dir:
-            test_file = os.path.join(temp_dir, 'test.txt')
-            test_link = os.path.join(temp_dir, 'test_link.txt')
-            
-            # Create a test file
-            with open(test_file, 'w') as f:
-                f.write('test')
-            
-            # Try to create a symlink
-            os.symlink(test_file, test_link)
-            return True
-    except (OSError, NotImplementedError, PermissionError):
-        return False
-
-
-def check_windows_developer_mode():
-    """Check if Windows Developer Mode is enabled."""
-    if winreg is None or os.name != 'nt':
-        return False
-    
-    try:
-        key = winreg.OpenKey(
-            winreg.HKEY_LOCAL_MACHINE,
-            r"SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock"
-        )
-        allow_dev_unlock, _ = winreg.QueryValueEx(key, "AllowDevelopmentWithoutDevLicense")
-        winreg.CloseKey(key)
-        return bool(allow_dev_unlock)
-    except (OSError, FileNotFoundError):
-        return False
-
 
 def _get_config():
-    """Get configuration from astrofiler.ini file."""
-    config = configparser.ConfigParser()
-    config.read(get_config_path())
+    """Get configuration from the library settings file."""
+    config = load_library_config()
     return config
 
 
-class MasterFrameManager:
+# ---------------------------------------------------------------------------
+# Light-frame registration, run in the CPU worker pool (galileo.core.compute)
+# ---------------------------------------------------------------------------
+# astroalign holds the GIL for 4-8 s per full frame, so from the stacking QThread it froze the
+# UI for the whole stack (NFR-PERF-020). The worker reads each frame, and the reference, from disk
+# itself, so only paths go in. The reference is deliberately re-read per frame rather than cached:
+# a cache would leave every idle worker holding a full-size frame after the stack finished, and the
+# re-read (from the OS file cache) costs about 2% of a registration.
+
+
+def _free_master_path(path: str, session_id: str) -> str:
+    """*path*, unless a file there belongs to something else. Only *session_id*'s own master is written over: the
+    name has no gain or offset, so another session's master can have it. A session that was given a numbered name
+    gets that file again."""
+    def key(value: str) -> str:
+        return os.path.normcase(os.path.abspath(value))
+
+    owners: dict[str, set[str]] = {}
+    for m in Masters.select():
+        if m.master_path:
+            owners.setdefault(key(m.master_path), set()).add(str(m.source_session_id))
+
+    stem, extension = os.path.splitext(key(path))
+    numbered = re.compile(re.escape(stem) + r"( \(\d+\))?" + re.escape(extension))
+    mine = sorted((found for found, sessions in owners.items()
+                   if sessions == {session_id} and numbered.fullmatch(found) and os.path.exists(found)),
+                  key=lambda found: (len(found), found))
+    if mine:
+        directory, name = os.path.split(path)
+        suffix = os.path.splitext(mine[0])[0][len(stem):]          # "" or " (n)"; keeps the name's own capitals
+        root, ending = os.path.splitext(name)
+        return os.path.join(directory, f"{root}{suffix}{ending}")
+    return archive.unused_path(path)
+
+
+class MasterFrameManager(MasterMaintenanceMixin, MasterStackingMixin):
     """Advanced manager class for master calibration frame operations."""
-    
+
     def __init__(self):
         """Initialize the master frame manager."""
         self.config = _get_config()
-        self.masters_dir = self._get_master_calibration_path()
-    
+
+    @property
+    def masters_dir(self) -> str:
+        """The repository's Masters folder as configured now: this object outlives a change of repository."""
+        return self._get_master_calibration_path()
+
     def _get_master_calibration_path(self) -> str:
         """
         Get the path to the master calibration frames directory.
-        
+
         Returns:
             str: Path to the Masters directory within the repository folder
         """
         try:
             config = _get_config()
-            repo_folder = config.get('DEFAULT', 'repo', fallback=default_repo_folder())
+            repo_folder = config.get('DEFAULT', 'repo', fallback='.')
         except Exception as e:
             logger.warning(f"Could not get repository folder from config: {e}")
-            repo_folder = default_repo_folder()
-        
+            repo_folder = os.getcwd()
+
         masters_dir = os.path.join(repo_folder, 'Masters')
         # Don't create the directory here - let it be created when actually needed
         return masters_dir
-    
+
     def _ensure_masters_directory_exists(self) -> str:
         """
         Ensure the Masters directory exists and return its path.
-        
+
         Returns:
             str: Path to the Masters directory
         """
@@ -159,120 +128,24 @@ class MasterFrameManager:
         """Return the Thumbnails directory path under the configured repository, creating it if needed."""
         try:
             config = _get_config()
-            repo_folder = config.get('DEFAULT', 'repo', fallback=default_repo_folder())
+            repo_folder = config.get('DEFAULT', 'repo', fallback='.')
         except Exception as e:
             logger.warning(f"Could not get repository folder from config: {e}")
-            repo_folder = default_repo_folder()
+            repo_folder = os.getcwd()
 
         thumbs_dir = os.path.join(repo_folder, 'Thumbnails')
         os.makedirs(thumbs_dir, exist_ok=True)
         return thumbs_dir
 
-    def _write_light_session_thumbnail(self, stacked_fits_path: str, session_id: str, width_px: int = 150) -> str | None:
-        """Write a PNG thumbnail for a stacked FITS file into the repository Thumbnails folder.
 
-        The thumbnail will be width_px wide and preserve aspect ratio. File is named "<session_id>.png".
-        """
-        try:
-            if not stacked_fits_path or not os.path.exists(stacked_fits_path):
-                return None
-            if not session_id:
-                return None
-
-            import numpy as np
-            from astropy.io import fits
-            from PIL import Image
-
-            with fits.open(stacked_fits_path) as hdul:
-                data, _ = fits_image_data(hdul)
-            if data is None:
-                return None
-
-            arr = np.asarray(data)
-
-            # Normalize to 2D grayscale for thumbnailing.
-            if arr.ndim == 3:
-                # Common FITS conventions are (C,H,W) or (H,W,C)
-                if arr.shape[0] in (3, 4) and arr.shape[1] > 1 and arr.shape[2] > 1:
-                    # (C,H,W) -> luminance-ish mean
-                    arr2 = np.nanmean(arr[:3, :, :].astype(np.float32, copy=False), axis=0)
-                elif arr.shape[-1] in (3, 4) and arr.shape[0] > 1 and arr.shape[1] > 1:
-                    arr2 = np.nanmean(arr[..., :3].astype(np.float32, copy=False), axis=-1)
-                else:
-                    # Fallback: flatten extra dims
-                    arr2 = np.nanmean(arr.astype(np.float32, copy=False), axis=0)
-            elif arr.ndim == 2:
-                arr2 = arr.astype(np.float32, copy=False)
-            else:
-                # Unsupported dimensionality for a quick preview
-                return None
-
-            finite = np.isfinite(arr2)
-            if not np.any(finite):
-                return None
-
-            # Robust thumbnail stretch:
-            # Some stacks can look fine in FITS viewers (auto-stretched) but produce
-            # washed-out/white thumbnails if our normalization chooses a vmax that's
-            # too low. Prefer a high-percentile interval (stable across devices),
-            # then apply a mild gamma (>1) to keep the background from blowing out.
-            try:
-                from astropy.visualization import AsymmetricPercentileInterval
-
-                interval = AsymmetricPercentileInterval(0.5, 99.9)
-                lo, hi = interval.get_limits(arr2[finite])
-
-                if not np.isfinite(lo) or not np.isfinite(hi) or hi <= lo:
-                    raise RuntimeError("Invalid stretch limits")
-
-                scaled = (arr2 - float(lo)) / float(hi - lo)
-                scaled = np.nan_to_num(scaled, nan=0.0, posinf=1.0, neginf=0.0).astype(np.float32, copy=False)
-                scaled = np.clip(scaled, 0.0, 1.0)
-
-                # Gamma correction (display gamma convention):
-                # use scaled^(1/gamma) so gamma > 1 brightens midtones (common expectation).
-                gamma = 0.3
-                if gamma > 0:
-                    scaled = np.power(scaled, 1.0 / float(gamma), dtype=np.float32)
-            except Exception:
-                lo, hi = np.nanpercentile(arr2[finite], [1.0, 99.0])
-                if not np.isfinite(lo) or not np.isfinite(hi) or hi <= lo:
-                    lo = float(np.nanmin(arr2[finite]))
-                    hi = float(np.nanmax(arr2[finite]))
-                    if not np.isfinite(lo) or not np.isfinite(hi) or hi <= lo:
-                        return None
-
-                scaled = (arr2 - lo) / (hi - lo)
-                scaled = np.clip(scaled, 0.0, 1.0)
-                scaled = np.nan_to_num(scaled, nan=0.0, posinf=1.0, neginf=0.0).astype(np.float32, copy=False)
-
-            img8 = (scaled * 255.0).astype(np.uint8)
-
-            im = Image.fromarray(img8, mode='L')
-            w, h = im.size
-            if w <= 0 or h <= 0:
-                return None
-            new_w = int(width_px)
-            new_h = max(1, int(round((new_w * h) / float(w))))
-            im = im.resize((new_w, new_h), Image.Resampling.LANCZOS)
-
-            thumbs_dir = self._get_thumbnails_directory()
-            out_path = os.path.join(thumbs_dir, f"{session_id}.png")
-            im.save(out_path, format='PNG')
-            return out_path
-
-        except Exception as e:
-            logger.warning(f"Failed to write thumbnail for session {session_id}: {e}")
-            return None
-    
     def find_matching_master(self, session_data: dict[str, Any], cal_type: str) -> Masters | None:
         """
         Find a matching master frame for the given session and calibration type.
-        
+
         Args:
             session_data: Session data with equipment and settings
             cal_type: Type of calibration ('bias', 'dark', 'flat')
-            
+
         Returns:
             Matching master frame or None
         """
@@ -286,56 +159,152 @@ class MasterFrameManager:
                 'gain': session_data.get('gain'),
                 'offset': session_data.get('offset')
             }
-            
+
             # Remove None values
             criteria = {k: v for k, v in criteria.items() if v is not None}
-            
+
             return Masters.find_matching_master(
                 telescope=session_data.get('telescope'),
                 instrument=session_data.get('instrument'),
                 master_type=cal_type,
                 **criteria
             )
-            
-        except Exception as e:
-            logger.error(f"Error finding matching master: {e}")
+
+        except Exception:
+            logger.exception("Error finding matching master")
             return None
-    
-    def create_master_from_session(self, session_id: str, cal_type: str, 
-                                 min_files: int = 2, 
+
+    # Exposure difference (seconds) within which a flat-dark master is taken to match a flat session.
+    _FLAT_DARK_EXPOSURE_TOLERANCE_S = 0.001
+
+    def find_flat_dark_master(self, flat_session) -> str | None:
+        """The path of the flat-dark master for *flat_session*, or ``None``.
+
+        The master of the flat-dark session linked to it, else any flat-dark master of the same telescope,
+        camera and binning at the exposure of one of its flats (the latest first, :func:`flat_exposures`):
+        imported masters have no session, and dark flats taken after midnight are not linked."""
+        def usable(master) -> bool:
+            return bool(master and master.master_path and os.path.exists(master.master_path))
+
+        if flat_session.fitsDarkSession:
+            linked = fitsSession.get_or_none(fitsSession.fitsSessionId == flat_session.fitsDarkSession)
+            if linked is not None:
+                master = self.find_matching_master(session_to_calibration_criteria(linked), 'flatdark')
+                if usable(master):
+                    return master.master_path
+
+        flat_darks = list(Masters.select().where(
+            (Masters.master_type == 'flatdark') & (Masters.hidden == False)
+            & (Masters.telescope == flat_session.fitsSessionTelescope)
+            & (Masters.instrument == flat_session.fitsSessionImager)
+            & (Masters.binning_x == flat_session.fitsSessionBinningX)
+            & (Masters.binning_y == flat_session.fitsSessionBinningY)).order_by(Masters.creation_date.desc()))
+        for exposure in flat_exposures(flat_session):
+            for master in flat_darks:
+                try:
+                    close = abs(float(master.exposure_time) - float(exposure)) <= self._FLAT_DARK_EXPOSURE_TOLERANCE_S
+                except (TypeError, ValueError):
+                    continue
+                if close and usable(master):
+                    return master.master_path
+        return None
+
+    def flat_dark_master_for_light(self, light_session) -> str | None:
+        """The flat-dark master belonging to a light session's flat (LIB-180), or ``None``."""
+        if not light_session.fitsFlatSession:
+            return None
+        flat_session = fitsSession.get_or_none(fitsSession.fitsSessionId == light_session.fitsFlatSession)
+        return self.find_flat_dark_master(flat_session) if flat_session is not None else None
+
+    def _find_flat_correction(self, session) -> tuple[str, str] | None:
+        """The master to subtract from each frame of a flat session before stacking: ``(path, kind)``.
+
+        A flat-dark master (a dark at the flats' exposure, so it holds their bias *and* thermal
+        signal) is preferred; failing that the bias master. Both must come from the same telescope,
+        camera and binning, and a flat-dark's exposure must match that of one of the session's flats,
+        the latest first (:func:`flat_exposures`). ``None`` if neither exists."""
+        def usable(master) -> bool:
+            return bool(master and master.master_path and os.path.exists(master.master_path))
+
+        base = (Masters.telescope == session.fitsSessionTelescope) & (Masters.instrument == session.fitsSessionImager) \
+            & (Masters.binning_x == session.fitsSessionBinningX) & (Masters.binning_y == session.fitsSessionBinningY) \
+            & (Masters.hidden == False)
+        flat_dark = self.find_flat_dark_master(session)
+        if flat_dark:
+            return flat_dark, 'flatdark'
+        bias = Masters.select().where(base & (Masters.master_type == 'bias')).order_by(Masters.creation_date.desc()).first()
+        if usable(bias):
+            return bias.master_path, 'bias'
+        return None
+
+    @staticmethod
+    def _calibrated_flat_copies(file_paths: list[str], correction_path: str, work_dir: str) -> list[str] | None:
+        """Write each flat less the *correction_path* master as a float32 FITS in *work_dir* and return
+        the copies' paths; ``None`` (nothing to use) if the master or any flat can't be read or the
+        shapes differ, so a master is never half corrected."""
+        import numpy as np
+        from astropy.io import fits
+        try:
+            with fits.open(correction_path) as hdul:
+                correction = next(h.data for h in hdul if h.data is not None and h.data.ndim == 2).astype(np.float32)
+        except Exception:
+            logger.exception("Could not read the flat correction master %s", correction_path)
+            return None
+        copies = []
+        for index, path in enumerate(file_paths):
+            try:
+                with fits.open(path) as hdul:
+                    data = next(h.data for h in hdul if h.data is not None and h.data.ndim == 2)
+                if data.shape != correction.shape:
+                    logger.warning("Flat %s is %s but the correction master is %s; flats are left uncorrected",
+                                   os.path.basename(path), data.shape, correction.shape)
+                    return None
+                out = os.path.join(work_dir, f"flat_{index:04d}.fits")
+                fits.PrimaryHDU(data.astype(np.float32) - correction).writeto(out)
+                copies.append(out)
+            except Exception:
+                logger.exception("Could not calibrate flat %s", path)
+                return None
+        return copies
+
+    def create_master_from_session(self, session_id: str, cal_type: str,
+                                 min_files: int = 2,
                                  progress_callback: Callable | None = None,
-                                 verbose: bool = False) -> Masters | None:
+                                 verbose: bool = False, frame_ids: list[str] | None = None) -> Masters | None:
         """
-        Create a master calibration frame from a session's files using advanced Siril integration.
-        
+        Create a master calibration frame from a session's files using sigma-clipped stacking.
+
         Args:
             session_id: Session ID to create master from
             cal_type: Type of calibration ('bias', 'dark', 'flat')
             min_files: Minimum number of files required
             progress_callback: Progress reporting function
             verbose: Enable verbose output showing which files are used
-            
+
         Returns:
             Created master frame record or None if creation failed
         """
         try:
             if progress_callback:
                 progress_callback(0, 100, f"Starting {cal_type} master creation...")
-            
+
             # Get session and files
             session = fitsSession.get_by_id(session_id)
-            files = list(fitsFile.select().where(
-                fitsFile.fitsFileSession == session.fitsSessionId,
-                fitsFile.fitsFileObject.contains(cal_type.upper())
-            ))
-            
+            if frame_ids:
+                # Recreating a master: the frames recorded as its sources (LIB-340).
+                chosen = fitsFile.fitsFileId.in_(frame_ids)
+            else:
+                chosen = ((fitsFile.fitsFileSession == session.fitsSessionId)
+                          & fitsFile.fitsFileObject.contains(cal_type.upper()))
+            files = list(fitsFile.select().where(chosen & fitsFile.not_user_hidden()))
+
             if len(files) < min_files:
                 logger.warning(f"Not enough files for {cal_type} master: {len(files)} < {min_files}")
                 return None
-            
+
             if progress_callback:
                 progress_callback(10, 100, f"Found {len(files)} {cal_type} frames...")
-            
+
             # Verbose output: List all files being used to create the master
             if verbose:
                 logger.info(f"\n{'='*80}")
@@ -348,25 +317,25 @@ class MasterFrameManager:
                 logger.info(f"Temperature: {session.fitsSessionCCDTemp}°C")
                 logger.info("\nFiles being stacked:")
                 for i, f in enumerate(files, 1):
-                    logger.info(f"  {i:3d}. {os.path.basename(f.fitsFileName)}")
+                    logger.info(f"  {i:3d}. {os.path.basename(f.fitsFileName or '')}")
                     if verbose and cal_type.lower() in ('dark', 'flatdark'):
                         # For dark frames, also show exposure time from file
                         logger.info(f"       Exposure: {f.fitsFileExpTime}s, Temp: {f.fitsFileCCDTemp}°C")
                 logger.info(f"{'='*80}\n")
-            
+
             # Generate output filename with Master prefix using session date not current date
             if session.fitsSessionDate:
                 # Use the session date (observation date) instead of current date
                 timestamp = session.fitsSessionDate.strftime("%Y%m%d")
             else:
                 # Fallback to current date if session date is not available
-                timestamp = datetime.datetime.now().strftime("%Y%m%d")
+                timestamp = datetime.datetime.now().astimezone().strftime("%Y%m%d")
                 logger.warning(f"Session {session_id} has no date, using current date for master filename")
-            
-            # Clean telescope and imager names for filename compatibility  
-            telescope_clean = session.fitsSessionTelescope.replace(" ", "_").replace("\\", "_").replace("@", "_").replace("/", "_")
-            imager_clean = session.fitsSessionImager.replace(" ", "_").replace("\\", "_").replace("@", "_").replace("/", "_")
-            
+
+            # Clean telescope and imager names for filename compatibility
+            telescope_clean = (session.fitsSessionTelescope or "").replace(" ", "_").replace("\\", "_").replace("@", "_").replace("/", "_")
+            imager_clean = (session.fitsSessionImager or "").replace(" ", "_").replace("\\", "_").replace("@", "_").replace("/", "_")
+
             # Build filename following the same pattern as calibration frames in fitsFile registration
             if cal_type.lower() == 'flat':
                 # For flats: Master-Flat-[Telescope]-[Instrument]-[Filter]-[Date]-[Exposure]s-[XBinning]x[YBinning]-t[CCDTemp].fits
@@ -375,33 +344,65 @@ class MasterFrameManager:
             else:
                 # For bias/dark: Master-[Type]-[Telescope]-[Instrument]-[Date]-[Exposure]s-[XBinning]x[YBinning]-t[CCDTemp].fits
                 output_filename = f"Master-{cal_type.title()}-{telescope_clean}-{imager_clean}-{timestamp}-{session.fitsSessionExposure}s-{session.fitsSessionBinningX}x{session.fitsSessionBinningY}-t{session.fitsSessionCCDTemp}.fits"
-            
+
             # Ensure Masters directory exists before creating the file
             masters_dir = self._ensure_masters_directory_exists()
-            output_path = os.path.join(masters_dir, output_filename)
-            
+            output_path = _free_master_path(os.path.join(masters_dir, output_filename), str(session.fitsSessionId))
+            output_filename = os.path.basename(output_path)
+
             # Extract file paths
-            file_paths = [f.fitsFileName for f in files]
-            
+            file_paths = [f.fitsFileName for f in files if f.fitsFileName]
+
             if progress_callback:
-                progress_callback(20, 100, "Creating master frame with internal stacking...")
-            
-            # Create master frame using internal sigma-clipped stacking
-            success = self._create_master_sigma_clip(file_paths, output_path, cal_type, progress_callback)
-            
+                progress_callback(20, 100, "Creating master frame...")
+
+            # Flats carry their own bias and thermal signal: take it out before stacking, so the master
+            # flat is purely the illumination pattern. Light calibration is told (FLATCORR) not to
+            # subtract the flat-dark a second time.
+            correction = None
+            if cal_type.lower() == 'flat':
+                correction = self._find_flat_correction(session)
+                if correction is None:
+                    logger.warning("No flat-dark or bias master matches flat session %s; its flats are stacked "
+                                   "uncorrected. Create the flat-dark/bias masters first and use Force to redo it.",
+                                   session_id)
+
+            from astrofiler.processing import MasterRequest, get_processing_service
+
+            result = get_processing_service().combine_master(
+                MasterRequest(files=file_paths, output_path=output_path, kind=cal_type,
+                              correction_path=correction[0] if correction else None),
+                progress_callback)
+            success = result.success
+            flat_correction = correction if result.flat_corrected else None
+            if flat_correction:
+                logger.info("Flats for session %s were calibrated with the %s master %s before stacking",
+                            session_id, flat_correction[1], os.path.basename(flat_correction[0]))
+
             if not success or not os.path.exists(output_path):
                 logger.error(f"Failed to create master {cal_type} frame")
                 return None
-            
+
             if progress_callback:
                 progress_callback(80, 100, "Updating FITS header...")
-            
+
             # Update FITS header with metadata
             self._update_master_header(output_path, session, files, cal_type)
-            
+            if flat_correction is not None:
+                from astropy.io import fits
+                with fits.open(output_path, mode='update') as hdul:
+                    hdul[0].header['FLATCORR'] = (flat_correction[1].upper(), 'Subtracted from each flat before stacking')
+                    hdul[0].header['FLATCORF'] = (os.path.basename(flat_correction[0])[:68], 'Correction master used')
+
+            # Identity and sources go into the files before the record hashes the master (LIB-340).
+            for source_file in files:
+                lineage.stamp_frame(source_file)
+            master_uid = galuid.new_id()
+            galuid.stamp(output_path, master_uid, [f.fitsFileId for f in files])
+
             if progress_callback:
                 progress_callback(90, 100, "Saving master frame record...")
-            
+
             # Create database record
             session_data = {
                 'session_id': str(session.fitsSessionId),
@@ -415,1143 +416,41 @@ class MasterFrameManager:
                 'gain': session.fitsSessionGain,
                 'offset': session.fitsSessionOffset
             }
-            
+
             master_record = Masters.create_master_record(
                 master_path=output_path,
                 session_data=session_data,
                 cal_type=cal_type,
-                file_count=len(files)
+                file_count=len(files),
+                galuid=master_uid
             )
-            
-            # Soft-delete source calibration frames now that master is created
+            lineage.record(master_uid, STACKED_FROM, [(f.fitsFileId, f.fitsFileName) for f in files])
+
+            # Hide the source frames now that the master holds them (LIB-350)
             if progress_callback:
-                progress_callback(95, 100, f"Marking {len(files)} source frames as soft-deleted...")
-            
-            soft_deleted_count = 0
+                progress_callback(95, 100, f"Moving {len(files)} source frames to Archive...")
+
+            unmoved = 0
             for source_file in files:
                 try:
-                    source_file.fitsFileSoftDelete = True
-                    source_file.save()
-                    soft_deleted_count += 1
+                    unmoved += not archive.hide(source_file, HIDDEN_STACKED)
                 except Exception as e:
-                    logger.warning(f"Failed to soft-delete source file {source_file.fitsFileName}: {e}")
-            
-            logger.info(f"Soft-deleted {soft_deleted_count} of {len(files)} source calibration frames for master {output_filename}")
-            
+                    logger.warning(f"Failed to hide source file {source_file.fitsFileName}: {e}")
+            if unmoved:
+                logger.warning("%d source frames of %s are hidden but could not be moved to Archive",
+                               unmoved, output_filename)
+
             if progress_callback:
                 progress_callback(100, 100, f"Master {cal_type} frame created successfully")
-            
+
             logger.info(f"Created master {cal_type} frame: {output_filename}")
             return master_record
-            
-        except RuntimeError:
-            raise
-        except Exception as e:
-            logger.error(f"Error creating master {cal_type} frame: {e}")
+
+        except Exception:
+            logger.exception(f"Error creating master {cal_type} frame")
             if progress_callback:
                 progress_callback(100, 100, f"Error creating master {cal_type} frame")
             return None
-    
-    def _create_master_sigma_clip(
-        self,
-        file_paths: list[str],
-        output_path: str,
-        cal_type: str,
-        progress_callback: Callable | None = None,
-        reference_path: str | None = None,
-        thumbnail_session_id: str | None = None,
-    ) -> bool:
-        """
-        Create master frame using sigma-clipped averaging (internal implementation).
-        
-        Args:
-            file_paths: List of input FITS file paths
-            output_path: Output path for master frame
-            cal_type: Type of calibration
-            progress_callback: Progress reporting function
-            
-        Returns:
-            True if successful, False otherwise
-        """
-        try:
-            import numpy as np
-            from astropy.io import fits
-            try:
-                import astroalign as aa  # type: ignore
-            except Exception:
-                aa = None
-            
-            if not file_paths:
-                logger.error("No input files provided")
-                return False
-            
-            logger.info(f"Creating {cal_type} master from {len(file_paths)} files using sigma-clipped stacking")
-            
-            if progress_callback:
-                progress_callback(25, 100, f"Loading {len(file_paths)} {cal_type} frames...")
-
-            def _extract_image_hdu(hdul):
-                """Return the first HDU with 2D image data, or None."""
-                for hdu in hdul:
-                    data = getattr(hdu, 'data', None)
-                    if data is None:
-                        continue
-                    arr = np.asarray(data)
-                    # Some writers store a single plane as (1, H, W)
-                    if arr.ndim == 3 and arr.shape[0] == 1:
-                        arr = arr[0]
-                    if arr.ndim != 2:
-                        continue
-                    return hdu, arr
-                return None, None
-
-            def _read_fits_image(file_path: str):
-                """Read a FITS image, handling data-in-extension FITS files.
-
-                Returns (data, header). Header is taken from the image HDU when
-                available; falls back to primary header.
-                """
-                with fits.open(file_path) as hdul:
-                    primary_header = hdul[0].header.copy()
-                    hdu, data = _extract_image_hdu(hdul)
-                    if data is None:
-                        raise ValueError("No 2D image data found in any HDU")
-                    header = getattr(hdu, 'header', None)
-                    return data, (header.copy() if header is not None else primary_header)
-
-            # Find the first readable frame to get dimensions and dtype
-            header = None
-            data_shape = None
-            dtype = None
-            first_data_file = None
-            for candidate_path in file_paths:
-                try:
-                    data0, header0 = _read_fits_image(candidate_path)
-                    header = header0
-                    data_shape = data0.shape
-                    dtype = data0.dtype
-                    first_data_file = candidate_path
-                    logger.info(f"Frame dimensions: {data_shape}, dtype: {dtype}")
-                    break
-                except Exception as e:
-                    logger.warning(f"Skipping unreadable FITS frame {candidate_path}: {e}")
-                    continue
-
-            if header is None or data_shape is None or dtype is None or first_data_file is None:
-                logger.error("No valid input frames contained 2D image data")
-                return False
-
-            is_light_stack = str(cal_type).lower() == 'light'
-
-            # Prepare reference for star registration (light stacking only)
-            ref_full = None
-            ref_path = None
-            ref_header = None
-            if is_light_stack:
-                if aa is None:
-                    raise RuntimeError(
-                        "Light-frame stacking requires astroalign for star registration. "
-                        "Install it (pip install astroalign) and try again."
-                    )
-
-                candidate = reference_path if (reference_path and os.path.exists(reference_path)) else first_data_file
-                ref_path = candidate
-                ref_data, ref_header0 = _read_fits_image(candidate)
-                ref_full = ref_data.astype(np.float32, copy=False)
-                ref_header = ref_header0
-
-            def _is_astroalign_maxiter_error(exc: Exception) -> bool:
-                max_iter_error = getattr(aa, 'MaxIterError', None) if aa is not None else None
-                if max_iter_error is not None:
-                    try:
-                        if isinstance(exc, max_iter_error):
-                            return True
-                    except Exception:
-                        pass
-                return exc.__class__.__name__ == 'MaxIterError'
-
-            def _register_to_reference(data: np.ndarray, file_path: str) -> np.ndarray:
-                """Register a light frame to the reference frame using astroalign."""
-                if not is_light_stack or aa is None or ref_full is None:
-                    return data
-                if ref_path is not None and os.path.abspath(file_path) == os.path.abspath(ref_path):
-                    return data
-
-                try:
-                    aligned, footprint = aa.register(data.astype(np.float32, copy=False), ref_full, fill_value=np.nan)
-                    aligned = aligned.astype(np.float32, copy=False)
-                    if footprint is not None:
-                        aligned = aligned.copy()
-                        aligned[footprint] = np.nan
-                    return aligned
-                except Exception as e:
-                    # SEP deblending overflow causes astroalign to raise TypeError
-                    # ("Input type for target not supported"). Retry once with a
-                    # higher sub-object limit before falling back to unaligned stacking.
-                    if ("deblending overflow" in str(e) or "sub-objects reached" in str(e) or
-                            "object deblending overflow" in str(e)):
-                        try:
-                            import sep as _sep
-                            _orig_limit = _sep.get_sub_object_limit()
-                            _sep.set_sub_object_limit(_orig_limit * 4)
-                            logger.info(
-                                "Increased SEP sub-object limit to %d for %s",
-                                _sep.get_sub_object_limit(),
-                                os.path.basename(file_path),
-                            )
-                            try:
-                                aligned, footprint = aa.register(
-                                    data.astype(np.float32, copy=False), ref_full, fill_value=np.nan
-                                )
-                                aligned = aligned.astype(np.float32, copy=False)
-                                if footprint is not None:
-                                    aligned = aligned.copy()
-                                    aligned[footprint] = np.nan
-                                return aligned
-                            finally:
-                                _sep.set_sub_object_limit(_orig_limit)
-                        except ImportError:
-                            pass
-                        except Exception as retry_e:
-                            e = retry_e  # Fall through with the retry error
-
-                    # Fall back for any registration failure we can recover from.
-                    should_fallback = (
-                        _is_astroalign_maxiter_error(e) or
-                        isinstance(e, TypeError) or
-                        "Input type for target not supported" in str(e) or
-                        "deblending overflow" in str(e) or
-                        "sub-objects reached" in str(e) or
-                        "object deblending overflow" in str(e)
-                    )
-                    if should_fallback:
-                        def _try_wcs_reproject() -> np.ndarray | None:
-                            if ref_header is None or ref_full is None:
-                                return None
-                            if data.ndim != 2 or ref_full.ndim != 2:
-                                return None
-                            try:
-                                import warnings
-
-                                from astropy.wcs import WCS, FITSFixedWarning
-
-                                warnings.filterwarnings('ignore', category=FITSFixedWarning)
-                            except Exception:
-                                return None
-
-                            try:
-                                from reproject import reproject_interp  # type: ignore
-                            except Exception:
-                                return None
-
-                            try:
-                                with fits.open(file_path) as hdul:
-                                    hdu, _data = _extract_image_hdu(hdul)
-                                    if hdu is not None and getattr(hdu, 'header', None) is not None:
-                                        src_header = hdu.header
-                                    else:
-                                        src_header = hdul[0].header
-
-                                src_wcs = WCS(src_header)
-                                dst_wcs = WCS(ref_header)
-                                if not (getattr(src_wcs, 'has_celestial', False) and getattr(dst_wcs, 'has_celestial', False)):
-                                    return None
-
-                                reproj, footprint = reproject_interp(
-                                    (data.astype(np.float32, copy=False), src_wcs),
-                                    dst_wcs,
-                                    shape_out=ref_full.shape,
-                                    order='bilinear',
-                                )
-
-                                aligned = np.asarray(reproj, dtype=np.float32)
-                                if footprint is not None:
-                                    aligned = aligned.copy()
-                                    aligned[np.asarray(footprint) <= 0] = np.nan
-                                return aligned
-                            except Exception:
-                                return None
-
-                        aligned_wcs = _try_wcs_reproject()
-                        if aligned_wcs is not None:
-                            logger.warning(
-                                "Star registration failed for %s: %s. Used WCS reprojection fallback.",
-                                os.path.basename(file_path),
-                                e,
-                            )
-                            return aligned_wcs
-
-                        logger.warning(
-                            "Star registration failed for %s: %s. Proceeding without alignment for this frame.",
-                            os.path.basename(file_path),
-                            e,
-                        )
-                        return data.astype(np.float32, copy=False)
-                    raise
-            
-            if progress_callback:
-                progress_callback(30, 100, "Computing statistics (pass 1/2)...")
-            
-            # Streaming approach using chunked processing
-            # Determine optimal chunk size based on available memory
-            # Process frames in chunks small enough to fit in memory
-            max_chunk_size = min(20, len(file_paths))  # Process up to 20 frames at a time
-            
-            valid_files = []
-            frame_medians = []
-            
-            # First pass: validate files and compute frame medians for flats
-            logger.info("Pass 1: Validating files and computing frame medians...")
-            for i, file_path in enumerate(file_paths):
-                try:
-                    data = None
-                    try:
-                        data, _hdr = _read_fits_image(file_path)
-                    except Exception as e:
-                        logger.warning(f"Skipping corrupted/unreadable file {file_path}: {e}")
-                        continue
-
-                    if data.shape != data_shape:
-                        logger.warning(f"Skipping file with different dimensions: {file_path}")
-                        continue
-
-                    valid_files.append(file_path)
-                    if cal_type == 'flat':
-                        frame_medians.append(float(np.median(data)))
-                    
-                    if (i + 1) % 10 == 0 and progress_callback:
-                        progress = 30 + int((i + 1) / len(file_paths) * 10)
-                        progress_callback(progress, 100, f"Validating: {i+1}/{len(file_paths)} files...")
-                except RuntimeError:
-                    raise
-                except Exception as e:
-                    logger.warning(f"Skipping corrupted file {file_path}: {e}")
-                    continue
-            
-            if not valid_files:
-                logger.error("No valid frames loaded")
-                return False
-            
-            n_frames = len(valid_files)
-            logger.info(f"Processing {n_frames} valid frames")
-            
-            if progress_callback:
-                progress_callback(40, 100, "Computing sigma clipping bounds...")
-            
-            # Compute median and std using chunked processing
-            logger.info(f"Computing statistics in chunks of {max_chunk_size} frames...")
-            median = None
-            M2 = None  # For Welford's online variance algorithm
-            
-            for chunk_start in range(0, n_frames, max_chunk_size):
-                chunk_end = min(chunk_start + max_chunk_size, n_frames)
-                chunk_files = valid_files[chunk_start:chunk_end]
-                
-                # Load chunk into memory
-                chunk_data = []
-                for file_path in chunk_files:
-                    data, _hdr = _read_fits_image(file_path)
-                    data = data.astype(np.float32, copy=False)
-                    if is_light_stack and ref_full is not None:
-                        data = _register_to_reference(data, file_path)
-                    chunk_data.append(data)
-                
-                chunk_array = np.array(chunk_data)
-                
-                # Update running statistics
-                if median is None:
-                    median = np.median(chunk_array, axis=0)
-                    M2 = np.sum((chunk_array - median[np.newaxis, ...]) ** 2, axis=0)
-                else:
-                    # Combine statistics from chunks
-                    chunk_median = np.median(chunk_array, axis=0)
-                    median = (median + chunk_median) / 2  # Approximate for speed
-                    M2 += np.sum((chunk_array - median[np.newaxis, ...]) ** 2, axis=0)
-                
-                del chunk_data, chunk_array
-                
-                if progress_callback:
-                    progress = 40 + int((chunk_end / n_frames) * 20)
-                    progress_callback(progress, 100, f"Statistics: {chunk_end}/{n_frames} frames...")
-            
-            std = np.sqrt(M2 / n_frames)
-            del M2
-            
-            # Sigma clipping parameters
-            sigma_low = 3.0
-            sigma_high = 3.0
-            lower_bound = median - sigma_low * std
-            upper_bound = median + sigma_high * std
-            
-            logger.info("Sigma clipping bounds computed")
-            
-            if progress_callback:
-                progress_callback(60, 100, f"Combining {n_frames} frames with sigma clipping (pass 2/2)...")
-            
-            # Pass 2 - Accumulate with sigma clipping
-            logger.info("Pass 2: Combining frames with sigma clipping...")
-            accumulator = np.zeros(data_shape, dtype=np.float32)
-            count = np.zeros(data_shape, dtype=np.uint16)
-            rejected_pixels = 0
-            total_pixels = 0
-            
-            for i, file_path in enumerate(valid_files):
-                try:
-                    data, _hdr = _read_fits_image(file_path)
-                    data = data.astype(np.float32, copy=False)
-
-                    # For light stacks, register stars to the reference frame
-                    if is_light_stack and ref_full is not None:
-                        data = _register_to_reference(data, file_path)
-
-                    # Apply flat normalization if needed
-                    if cal_type == 'flat':
-                        data = data / frame_medians[i]
-
-                    # Apply sigma clipping mask
-                    mask = np.isfinite(data) & (data >= lower_bound) & (data <= upper_bound)
-
-                    # Accumulate valid pixels
-                    accumulator += np.where(mask, data, 0)
-                    count += mask.astype(np.uint16)
-
-                    rejected_pixels += np.sum(~mask)
-                    total_pixels += data.size
-                    
-                    if (i + 1) % 5 == 0 and progress_callback:
-                        progress = 60 + int((i + 1) / n_frames * 20)
-                        progress_callback(progress, 100, f"Pass 2: {i+1}/{n_frames} frames...")
-                        
-                except RuntimeError:
-                    raise
-                except Exception as e:
-                    logger.warning(f"Error processing {file_path}: {e}")
-                    continue
-            
-            rejection_rate = (rejected_pixels / total_pixels) * 100 if total_pixels > 0 else 0
-            logger.info(f"Sigma clipping: {rejected_pixels}/{total_pixels} pixels rejected ({rejection_rate:.3f}%)")
-            
-            if progress_callback:
-                progress_callback(80, 100, "Computing final master frame...")
-            
-            # Compute final master without triggering divide-by-zero warnings.
-            # Note: np.where would still evaluate (accumulator / count) for all pixels.
-            master_data = np.empty_like(accumulator, dtype=np.float32)
-            np.divide(accumulator, count, out=master_data, where=(count > 0))
-            if median is not None:
-                master_data[count == 0] = median[count == 0] if hasattr(median, 'shape') else median
-
-            # Replace any remaining NaN/Inf (e.g. from pathological inputs) with median.
-            if median is not None:
-                master_data = np.where(np.isfinite(master_data), master_data, median)
-            
-            if cal_type == 'flat':
-                logger.info("Applied multiplicative normalization for flat frames")
-            else:
-                logger.info("Applied additive combination for bias/dark frames")
-            
-            if progress_callback:
-                progress_callback(80, 100, "Saving master frame...")
-            
-            # Update header with metadata
-            header['HISTORY'] = f'Master {cal_type} created from {n_frames} files'
-            header['NFILES'] = n_frames
-            header['CREATOR'] = 'AstroFiler Internal Stacking'
-            header['METHOD'] = f'Sigma-clipped mean (sigma_low={sigma_low}, sigma_high={sigma_high})'
-            header['REJECTED'] = f'{rejection_rate:.3f}%'
-            header['DATE'] = datetime.datetime.now().isoformat()
-            
-            # Convert to appropriate dtype (preserve as uint16 for most cases, float32 for flats)
-            if cal_type == 'flat':
-                output_data = master_data.astype(np.float32)
-            else:
-                # Clip to uint16 range and convert
-                output_data = np.clip(master_data, 0, 65535).astype(np.uint16)
-            
-            # Save master frame
-            hdu = fits.PrimaryHDU(data=output_data, header=header)
-            hdu.writeto(output_path, overwrite=True)
-
-            # If this is a light stack, emit/update a session thumbnail.
-            if is_light_stack and thumbnail_session_id:
-                self._write_light_session_thumbnail(output_path, str(thumbnail_session_id), width_px=150)
-            
-            logger.info(f"Internal stacking: Master {cal_type} created successfully: {output_path}")
-            logger.info(f"  Output shape: {output_data.shape}, dtype: {output_data.dtype}")
-            logger.info(f"  Data range: [{np.min(output_data):.1f}, {np.max(output_data):.1f}]")
-            logger.info(f"  Mean: {np.mean(output_data):.1f}, Median: {np.median(output_data):.1f}")
-            
-            if progress_callback:
-                progress_callback(100, 100, "Master frame created successfully")
-            
-            return True
-                
-        except RuntimeError:
-            raise
-        except Exception as e:
-            logger.error(f"Error in sigma-clipped master creation: {e}", exc_info=True)
-            return False
-
-    def _create_light_stack_photometric_mean(
-        self,
-        file_paths: list[str],
-        output_path: str,
-        progress_callback: Callable | None = None,
-        reference_path: str | None = None,
-        thumbnail_session_id: str | None = None,
-    ) -> bool:
-        """Create a photometry-safe light stack.
-
-        This uses star registration (astroalign) and a NaN-aware mean combine.
-        It intentionally performs no sigma clipping / outlier rejection and
-        writes float32 output to preserve linearity for photometry.
-        """
-        try:
-            import numpy as np
-            from astropy.io import fits
-
-            try:
-                import astroalign as aa  # type: ignore
-            except Exception:
-                aa = None
-
-            if not file_paths:
-                logger.error("No input files provided")
-                return False
-
-            if aa is None:
-                raise RuntimeError(
-                    "Photometric stacking requires astroalign for star registration. "
-                    "Install it (pip install astroalign) and try again."
-                )
-
-            logger.info(
-                "Creating photometric light stack from %d files using registered mean (no clipping)",
-                len(file_paths),
-            )
-
-            if progress_callback:
-                progress_callback(0, 100, f"Loading {len(file_paths)} light frames...")
-
-            with fits.open(file_paths[0]) as hdul:
-                _d0, header = fits_image_data(hdul)
-                header = header.copy()
-                data_shape = _d0.shape
-
-            # Prepare reference
-            candidate = reference_path if (reference_path and os.path.exists(reference_path)) else file_paths[0]
-            ref_path = candidate
-            with fits.open(candidate) as hdul:
-                _ref_d, _ref_h = fits_image_data(hdul)
-                ref_full = _ref_d.astype(np.float32)
-                ref_header = _ref_h.copy()
-
-            def _is_astroalign_maxiter_error(exc: Exception) -> bool:
-                max_iter_error = getattr(aa, 'MaxIterError', None)
-                if max_iter_error is not None:
-                    try:
-                        if isinstance(exc, max_iter_error):
-                            return True
-                    except Exception:
-                        pass
-                return exc.__class__.__name__ == 'MaxIterError'
-
-            def _register_to_reference(data: np.ndarray, file_path: str) -> np.ndarray:
-                if os.path.abspath(file_path) == os.path.abspath(ref_path):
-                    return data.astype(np.float32, copy=False)
-                try:
-                    aligned, footprint = aa.register(
-                        data.astype(np.float32, copy=False),
-                        ref_full,
-                        fill_value=np.nan,
-                    )
-                    aligned = aligned.astype(np.float32, copy=False)
-                    if footprint is not None:
-                        aligned = aligned.copy()
-                        aligned[footprint] = np.nan
-                    return aligned
-                except Exception as e:
-                    # SEP deblending overflow causes astroalign to raise TypeError
-                    # ("Input type for target not supported"). Retry once with a
-                    # higher sub-object limit before falling back to unaligned stacking.
-                    if ("deblending overflow" in str(e) or "sub-objects reached" in str(e) or
-                            "object deblending overflow" in str(e)):
-                        try:
-                            import sep as _sep
-                            _orig_limit = _sep.get_sub_object_limit()
-                            _sep.set_sub_object_limit(_orig_limit * 4)
-                            logger.info(
-                                "Increased SEP sub-object limit to %d for %s",
-                                _sep.get_sub_object_limit(),
-                                os.path.basename(file_path),
-                            )
-                            try:
-                                aligned, footprint = aa.register(
-                                    data.astype(np.float32, copy=False),
-                                    ref_full,
-                                    fill_value=np.nan,
-                                )
-                                aligned = aligned.astype(np.float32, copy=False)
-                                if footprint is not None:
-                                    aligned = aligned.copy()
-                                    aligned[footprint] = np.nan
-                                return aligned
-                            finally:
-                                _sep.set_sub_object_limit(_orig_limit)
-                        except ImportError:
-                            pass
-                        except Exception as retry_e:
-                            e = retry_e  # Fall through with the retry error
-
-                    # Fall back for any registration failure we can recover from.
-                    should_fallback = (
-                        _is_astroalign_maxiter_error(e) or
-                        isinstance(e, TypeError) or
-                        "Input type for target not supported" in str(e) or
-                        "deblending overflow" in str(e) or
-                        "sub-objects reached" in str(e) or
-                        "object deblending overflow" in str(e)
-                    )
-                    if should_fallback:
-                        def _try_wcs_reproject() -> np.ndarray | None:
-                            if ref_full is None:
-                                return None
-                            if data.ndim != 2 or ref_full.ndim != 2:
-                                return None
-                            try:
-                                import warnings
-
-                                from astropy.wcs import WCS, FITSFixedWarning
-
-                                warnings.filterwarnings('ignore', category=FITSFixedWarning)
-                            except Exception:
-                                return None
-
-                            try:
-                                from reproject import reproject_interp  # type: ignore
-                            except Exception:
-                                return None
-
-                            try:
-                                with fits.open(file_path) as hdul:
-                                    _, src_header = fits_image_data(hdul)
-                                src_wcs = WCS(src_header)
-                                dst_wcs = WCS(ref_header)
-                                if not (getattr(src_wcs, 'has_celestial', False) and getattr(dst_wcs, 'has_celestial', False)):
-                                    return None
-
-                                reproj, footprint = reproject_interp(
-                                    (data.astype(np.float32, copy=False), src_wcs),
-                                    dst_wcs,
-                                    shape_out=ref_full.shape,
-                                    order='bilinear',
-                                )
-
-                                aligned = np.asarray(reproj, dtype=np.float32)
-                                if footprint is not None:
-                                    aligned = aligned.copy()
-                                    aligned[np.asarray(footprint) <= 0] = np.nan
-                                return aligned
-                            except Exception:
-                                return None
-
-                        aligned_wcs = _try_wcs_reproject()
-                        if aligned_wcs is not None:
-                            logger.warning(
-                                "Star registration failed for %s: %s. Used WCS reprojection fallback.",
-                                os.path.basename(file_path),
-                                e,
-                            )
-                            return aligned_wcs
-
-                        logger.warning(
-                            "Star registration failed for %s: %s. Proceeding without alignment for this frame.",
-                            os.path.basename(file_path),
-                            e,
-                        )
-                        return data.astype(np.float32, copy=False)
-                    raise
-
-            # Validate and stream accumulate
-            valid_files: list[str] = []
-            for i, file_path in enumerate(file_paths):
-                try:
-                    with fits.open(file_path) as hdul:
-                        _fd, _ = fits_image_data(hdul)
-                        if _fd is None or _fd.shape != data_shape:
-                            logger.warning("Skipping file with different dimensions: %s", file_path)
-                            continue
-                    valid_files.append(file_path)
-                except Exception as e:
-                    logger.warning("Skipping corrupted file %s: %s", file_path, e)
-
-                if progress_callback and (i + 1) % 10 == 0:
-                    progress_callback(5, 100, f"Validated {i+1}/{len(file_paths)} frames...")
-
-            if len(valid_files) < 2:
-                logger.error("Not enough valid frames to stack (%d)", len(valid_files))
-                return False
-
-            accumulator = np.zeros(data_shape, dtype=np.float64)
-            count = np.zeros(data_shape, dtype=np.uint16)
-
-            for i, file_path in enumerate(valid_files):
-                with fits.open(file_path) as hdul:
-                    _fd, _ = fits_image_data(hdul)
-                    data = _fd.astype(np.float32)
-                data = _register_to_reference(data, file_path)
-                mask = np.isfinite(data)
-                accumulator += np.where(mask, data, 0.0).astype(np.float64, copy=False)
-                count += mask.astype(np.uint16)
-
-                if progress_callback and (i + 1) % 2 == 0:
-                    progress = 10 + int(((i + 1) / len(valid_files)) * 80)
-                    progress_callback(progress, 100, f"Stacking {i+1}/{len(valid_files)} frames...")
-
-            mean = np.full(data_shape, np.nan, dtype=np.float32)
-            valid = count > 0
-            mean[valid] = (accumulator[valid] / count[valid]).astype(np.float32)
-
-            header['HISTORY'] = f'Photometric light stack created from {len(valid_files)} files'
-            header['NFILES'] = len(valid_files)
-            header['CREATOR'] = 'AstroFiler Photometric Stacking'
-            header['METHOD'] = 'Registered mean (no clipping)'
-            header['REFPATH'] = os.path.basename(ref_path)
-            header['DATE'] = datetime.datetime.now().isoformat()
-
-            if progress_callback:
-                progress_callback(95, 100, "Saving stack...")
-
-            hdu = fits.PrimaryHDU(data=mean.astype(np.float32, copy=False), header=header)
-            hdu.writeto(output_path, overwrite=True)
-
-            if progress_callback:
-                progress_callback(100, 100, "Stack created")
-
-            logger.info("Photometric stack created successfully: %s", output_path)
-
-            if thumbnail_session_id:
-                self._write_light_session_thumbnail(output_path, str(thumbnail_session_id), width_px=150)
-            return True
-
-        except RuntimeError:
-            raise
-        except Exception as e:
-            logger.error("Error creating photometric light stack: %s", e, exc_info=True)
-            return False
-    
-    def _create_master_simple_average(self, file_paths: list[str], output_path: str) -> bool:
-        """
-        Fallback method to create master frame using simple averaging.
-        
-        Args:
-            file_paths: List of input FITS files
-            output_path: Output path for master frame
-            
-        Returns:
-            True if successful, False otherwise
-        """
-        try:
-            import numpy as np
-            from astropy.io import fits
-            
-            if not file_paths:
-                return False
-            
-            # Read first file to get dimensions and header
-            with fits.open(file_paths[0]) as hdul:
-                _d0, _h0 = fits_image_data(hdul)
-                header = _h0.copy()
-                data_shape = _d0.shape
-                data_stack = np.zeros((len(file_paths), *data_shape), dtype=np.float32)
-                data_stack[0] = _d0.astype(np.float32)
-            
-            # Read remaining files
-            for i, file_path in enumerate(file_paths[1:], 1):
-                try:
-                    with fits.open(file_path) as hdul:
-                        _fd, _ = fits_image_data(hdul)
-                        data_stack[i] = _fd.astype(np.float32)
-                except Exception as e:
-                    logger.warning(f"Skipping corrupted file {file_path}: {e}")
-                    continue
-            
-            # Calculate average
-            master_data = np.mean(data_stack, axis=0)
-            
-            # Update header
-            header['HISTORY'] = f'Created master frame from {len(file_paths)} files'
-            header['NFILES'] = len(file_paths)
-            header['CREATOR'] = 'AstroFiler Master Frame Manager'
-            header['DATE'] = datetime.datetime.now().isoformat()
-            
-            # Save master frame
-            hdu = fits.PrimaryHDU(data=master_data.astype(np.uint16), header=header)
-            hdu.writeto(output_path, overwrite=True)
-            
-            logger.info(f"Created simple average master frame: {output_path}")
-            return True
-            
-        except Exception as e:
-            logger.error(f"Error in simple average master creation: {e}")
-            return False
-    
-    def _update_master_header(self, master_path: str, session: fitsSession, 
-                            files: list[fitsFile], cal_type: str):
-        """
-        Update master frame FITS header with comprehensive metadata.
-        
-        Args:
-            master_path: Path to master frame file
-            session: Source session
-            files: List of input files
-            cal_type: Type of calibration
-        """
-        try:
-            from astropy.io import fits
-            
-            with fits.open(master_path, mode='update') as hdul:
-                header = hdul[0].header
-                
-                # Basic master frame info
-                header['IMAGETYP'] = f'Master {cal_type.title()}'
-                header['MSTTYPE'] = cal_type.upper()
-                header['NFILES'] = len(files)
-                header['CREATOR'] = 'AstroFiler Advanced Master Manager'
-                header['VERSION'] = '2.0.0'
-                header['DATE'] = datetime.datetime.now().isoformat()
-                
-                # Session information
-                header['TELESCOP'] = session.fitsSessionTelescope
-                header['INSTRUME'] = session.fitsSessionImager
-                header['SESSID'] = str(session.fitsSessionId)
-                
-                # Equipment settings
-                if session.fitsSessionExposure:
-                    header['EXPTIME'] = session.fitsSessionExposure
-                if session.fitsSessionFilter:
-                    header['FILTER'] = session.fitsSessionFilter
-                if session.fitsSessionBinningX:
-                    header['XBINNING'] = session.fitsSessionBinningX
-                if session.fitsSessionBinningY:
-                    header['YBINNING'] = session.fitsSessionBinningY
-                if session.fitsSessionCCDTemp:
-                    header['CCD-TEMP'] = session.fitsSessionCCDTemp
-                if session.fitsSessionGain:
-                    header['GAIN'] = session.fitsSessionGain
-                if session.fitsSessionOffset:
-                    header['OFFSET'] = session.fitsSessionOffset
-                
-                # File statistics
-                total_size = sum(os.path.getsize(f.fitsFileName) for f in files if os.path.exists(f.fitsFileName))
-                header['TOTSIZE'] = total_size
-                
-                # Add history
-                header['HISTORY'] = f'Master {cal_type} created from {len(files)} frames'
-                header['HISTORY'] = f'Source session: {session.id}'
-                header['HISTORY'] = f'Processing date: {datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")}'
-                
-                # Add comment
-                header['COMMENT'] = 'Created by AstroFiler Master Frame Manager v2.0'
-                
-        except Exception as e:
-            logger.error(f"Error updating master frame header: {e}")
-    
-    def validate_masters(self, progress_callback: Callable | None = None) -> dict[str, Any]:
-        """
-        Validate all master frames in the database and filesystem.
-        
-        Args:
-            progress_callback: Progress reporting function
-            
-        Returns:
-            Dictionary with validation results
-        """
-        try:
-            results = {
-                'total_masters': 0,
-                'valid_masters': 0,
-                'invalid_masters': 0,
-                'missing_files': 0,
-                'corrupted_files': 0,
-                'validated_masters': []
-            }
-            
-            masters = list(Masters.select())
-            results['total_masters'] = len(masters)
-            
-            if progress_callback:
-                progress_callback(0, len(masters), "Starting master validation...")
-            
-            for i, master in enumerate(masters):
-                try:
-                    # Check file existence
-                    if not os.path.exists(master.file_path):
-                        results['missing_files'] += 1
-                        results['invalid_masters'] += 1
-                        logger.warning(f"Master file not found: {master.file_path}")
-                        continue
-                    
-                    # Verify file hash
-                    current_hash = self._calculate_file_hash(master.file_path)
-                    if master.file_hash and current_hash != master.file_hash:
-                        results['corrupted_files'] += 1
-                        results['invalid_masters'] += 1
-                        logger.warning(f"Master file hash mismatch: {master.file_path}")
-                        continue
-                    
-                    # Try to open FITS file
-                    try:
-                        from astropy.io import fits
-                        with fits.open(master.file_path) as hdul:
-                            # Basic validation - check if we can read the data
-                            _vd, _ = fits_image_data(hdul)
-                            _ = _vd.shape
-                    except Exception as e:
-                        results['corrupted_files'] += 1
-                        results['invalid_masters'] += 1
-                        logger.warning(f"Cannot read master FITS file {master.file_path}: {e}")
-                        continue
-                    
-                    # Mark as validated
-                    master.is_validated = True
-                    master.validation_date = datetime.datetime.now()
-                    master.save()
-                    
-                    results['valid_masters'] += 1
-                    results['validated_masters'].append(master.id)
-                    
-                    if progress_callback:
-                        progress_callback(i + 1, len(masters), f"Validated: {os.path.basename(master.file_path)}")
-                    
-                except Exception as e:
-                    logger.error(f"Error validating master {master.id}: {e}")
-                    results['invalid_masters'] += 1
-            
-            if progress_callback:
-                progress_callback(len(masters), len(masters), "Validation completed")
-            
-            logger.info(f"Master validation completed: {results['valid_masters']}/{results['total_masters']} valid")
-            return results
-            
-        except Exception as e:
-            logger.error(f"Error during master validation: {e}")
-            return {'error': str(e)}
-    
-    def cleanup_masters(self, retention_days: int | None = None, 
-                       progress_callback: Callable | None = None) -> dict[str, Any]:
-        """
-        Clean up old and unused master frames.
-        
-        Args:
-            retention_days: Number of days to retain masters (None = keep all)
-            progress_callback: Progress reporting function
-            
-        Returns:
-            Dictionary with cleanup results
-        """
-        try:
-            results = {
-                'total_masters': 0,
-                'deleted_masters': 0,
-                'space_freed': 0,
-                'errors': []
-            }
-            
-            # Get retention period from config if not specified
-            if retention_days is None:
-                retention_days = self.config.getint('maintenance', 'master_retention_days', fallback=365)
-            
-            cutoff_date = datetime.datetime.now() - datetime.timedelta(days=retention_days)
-            
-            # Find masters older than retention period
-            old_masters = list(Masters.select().where(
-                Masters.creation_date < cutoff_date,
-                Masters.is_validated == True  # Only delete validated masters
-            ))
-            
-            results['total_masters'] = len(old_masters)
-            
-            if progress_callback:
-                progress_callback(0, len(old_masters), f"Starting cleanup of {len(old_masters)} old masters...")
-            
-            for i, master in enumerate(old_masters):
-                try:
-                    # Check if master is still in use by any sessions
-                    sessions_using = fitsSession.select().where(
-                        (fitsSession.master_bias == master.id) |
-                        (fitsSession.master_dark == master.id) |
-                        (fitsSession.master_flat == master.id)
-                    ).count()
-                    
-                    if sessions_using > 0:
-                        logger.info(f"Keeping master {master.id} - still in use by {sessions_using} sessions")
-                        continue
-                    
-                    # Get file size before deletion
-                    file_size = 0
-                    if os.path.exists(master.file_path):
-                        file_size = os.path.getsize(master.file_path)
-                        os.remove(master.file_path)
-                        results['space_freed'] += file_size
-                    
-                    # Delete database record
-                    master.delete_instance()
-                    results['deleted_masters'] += 1
-                    
-                    if progress_callback:
-                        progress_callback(i + 1, len(old_masters), 
-                                        f"Deleted: {os.path.basename(master.file_path)}")
-                    
-                except Exception as e:
-                    error_msg = f"Error deleting master {master.id}: {e}"
-                    logger.error(error_msg)
-                    results['errors'].append(error_msg)
-            
-            if progress_callback:
-                progress_callback(len(old_masters), len(old_masters), "Cleanup completed")
-            
-            logger.info(f"Master cleanup completed: {results['deleted_masters']} deleted, "
-                       f"{results['space_freed'] / (1024*1024):.2f} MB freed")
-            return results
-            
-        except Exception as e:
-            logger.error(f"Error during master cleanup: {e}")
-            return {'error': str(e)}
-    
-    def update_session_with_master(self, session_id: str, master_id: int, cal_type: str) -> bool:
-        """
-        Update a session to use a specific master frame.
-        
-        Args:
-            session_id: Session ID to update
-            master_id: Master frame ID
-            cal_type: Type of calibration ('bias', 'dark', 'flat')
-            
-        Returns:
-            True if successful, False otherwise
-        """
-        try:
-            session = fitsSession.get_by_id(session_id)
-            master = Masters.get_by_id(master_id)
-            
-            # Update appropriate field based on calibration type
-            if cal_type == 'bias':
-                session.master_bias = master.id
-            elif cal_type == 'dark':
-                session.master_dark = master.id
-            elif cal_type == 'flatdark':
-                logger.info(
-                    f"Created flatdark master {master_id} for session {session_id}; "
-                    "leaving session master fields unchanged and relying on source_session_id linkage"
-                )
-                return True
-            elif cal_type == 'flat':
-                session.master_flat = master.id
-            else:
-                logger.error(f"Invalid calibration type: {cal_type}")
-                return False
-            
-            session.save()
-            logger.info(f"Updated session {session_id} with master {cal_type} {master_id}")
-            return True
-            
-        except Exception as e:
-            logger.error(f"Error updating session with master: {e}")
-            return False
-    
-    def get_master_statistics(self) -> dict[str, Any]:
-        """
-        Get comprehensive statistics about master frames.
-        
-        Returns:
-            Dictionary with master frame statistics
-        """
-        try:
-            stats = {
-                'total_masters': 0,
-                'by_type': {},
-                'by_telescope': {},
-                'by_instrument': {},
-                'total_size': 0,
-                'avg_file_size': 0,
-                'avg_frame_count': 0,
-                'validation_status': {},
-                'creation_dates': [],
-                'avg_quality': 0
-            }
-            
-            masters = list(Masters.select())
-            stats['total_masters'] = len(masters)
-            
-            if len(masters) == 0:
-                return stats
-            
-            total_size = 0
-            total_frame_count = 0
-            total_quality = 0
-            quality_count = 0
-            
-            for master in masters:
-                # By type
-                master_type = master.master_type or 'unknown'
-                stats['by_type'][master_type] = stats['by_type'].get(master_type, 0) + 1
-                
-                # By telescope
-                telescope = master.telescope or 'unknown'
-                stats['by_telescope'][telescope] = stats['by_telescope'].get(telescope, 0) + 1
-                
-                # By instrument
-                instrument = master.instrument or 'unknown'
-                stats['by_instrument'][instrument] = stats['by_instrument'].get(instrument, 0) + 1
-                
-                # File size
-                if master.file_size:
-                    total_size += master.file_size
-                
-                # Frame count
-                if master.file_count:
-                    total_frame_count += master.file_count
-                
-                # Creation dates
-                if master.creation_date:
-                    stats['creation_dates'].append(master.creation_date.isoformat())
-                
-                # Quality scores
-                if hasattr(master, 'quality_score') and master.quality_score:
-                    total_quality += master.quality_score
-                    quality_count += 1
-                
-                # Validation status
-                validated = 'validated' if master.is_validated else 'not_validated'
-                stats['validation_status'][validated] = stats['validation_status'].get(validated, 0) + 1
-            
-            # Calculate averages
-            stats['total_size'] = total_size
-            if len(masters) > 0:
-                stats['avg_file_size'] = total_size / len(masters)
-                stats['avg_frame_count'] = total_frame_count / len(masters)
-            
-            if quality_count > 0:
-                stats['avg_quality'] = total_quality / quality_count
-            
-            return stats
-            
-        except Exception as e:
-            logger.error(f"Error getting master statistics: {e}")
-            return {}
-    
-    def _calculate_file_hash(self, file_path: str) -> str:
-        """Calculate SHA-256 hash of a file."""
-        try:
-            hash_sha256 = hashlib.sha256()
-            with open(file_path, "rb") as f:
-                for chunk in iter(lambda: f.read(4096), b""):
-                    hash_sha256.update(chunk)
-            return hash_sha256.hexdigest()
-        except Exception as e:
-            logger.error(f"Error calculating hash for {file_path}: {e}")
-            return ""
 
 
 # Singleton instance

@@ -44,7 +44,7 @@ def selftest(report: Path) -> int:
     for mod in ("astrofiler.exceptions", "astrofiler.types", "PySide6.QtWidgets", "astropy.io.fits", "peewee", "peewee_migrate", "numpy", "scipy",
                 "matplotlib", "PIL", "lz4.frame", "smb.SMBConnection", "google.cloud.storage",
                 "reproject", "sep", "astroalign", "keyring", "astrofiler.database",
-                "astrofiler.ui.main_window"):
+                "astrofiler.ui.main_window", "paramiko", "defusedxml", "commands.AutoCalibration"):
         try:
             __import__(mod)
             lines.append(f"ok    {mod}")

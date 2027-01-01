@@ -1,7 +1,10 @@
-#!/usr/bin/env python3
-r"""Stack.py - Command line utility for batch stacking light sessions
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2025-2026 Gord Tulloch
 
-This command stacks light sessions using AstroFiler's internal sigma-clipped stacker.
+r"""commands.stack - Command line utility for batch stacking light sessions
+
+This command stacks light sessions through AstroFiler's processing service: with Siril when it is installed, else
+with AstroFiler's own functions.
 
 Modes:
   - Stack all light sessions
@@ -10,16 +13,16 @@ Modes:
 
 Notes:
   - This command only stacks sessions that already have stackable frames available:
-      * Precalibrated sessions (iTelescope/SeeStar): stacks non-soft-deleted light frames
+      * Precalibrated sessions (iTelescope): stacks non-soft-deleted light frames
       * Other sessions: stacks calibrated, non-soft-deleted light frames
-  - Star registration for light stacking uses astroalign (required).
+  - A frame that cannot be aligned to the reference is left out, and the log says which.
 
 Examples:
-  .venv\Scripts\python commands\Stack.py --all
-  .venv\Scripts\python commands\Stack.py --unstacked
-  .venv\Scripts\python commands\Stack.py --session 12345
-  .venv\Scripts\python commands\Stack.py --unstacked --dry-run
-    .venv\Scripts\python commands\Stack.py --session 12345 --photometric
+  .venv\Scripts\python commands\commands.stack --all
+  .venv\Scripts\python commands\commands.stack --unstacked
+  .venv\Scripts\python commands\commands.stack --session 12345
+  .venv\Scripts\python commands\commands.stack --unstacked --dry-run
+    .venv\Scripts\python commands\commands.stack --session 12345 --photometric
 """
 
 import argparse
@@ -28,19 +31,16 @@ import os
 import sys
 from datetime import datetime
 
-# Configure Python path for new package structure - must be before any astrofiler imports
-project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-src_path = os.path.join(project_root, 'src')
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # not first: astrofiler.py would shadow the package
+import setup_path  # noqa: F401 - puts src/ on the import path
+from astrofiler.processing import get_processing_service
 
-# Ensure src path is first in path to avoid conflicts with root astrofiler.py
-if src_path in sys.path:
-    sys.path.remove(src_path)
-sys.path.insert(0, src_path)
-from astrofiler.paths import get_log_path
+from commands._common import get_log_path
 
+logger = logging.getLogger(__name__)
 
 def setup_logging(verbose: bool = False) -> logging.Logger:
-    """Setup logging to both console and astrofiler.log."""
+    """Setup logging to both console and library.log."""
     level = logging.DEBUG if verbose else logging.INFO
     format_str = '%(asctime)s - %(levelname)s - %(message)s'
 
@@ -48,7 +48,7 @@ def setup_logging(verbose: bool = False) -> logging.Logger:
         level=level,
         format=format_str,
         handlers=[
-            logging.FileHandler(get_log_path(), mode='a'),
+            logging.FileHandler(get_log_path(), mode='a', encoding='utf-8'),
             logging.StreamHandler(sys.stdout),
         ],
         force=True,
@@ -63,7 +63,7 @@ def setup_logging(verbose: bool = False) -> logging.Logger:
 def _is_precalibrated_session(telescope: str | None, instrument: str | None) -> bool:
     telescope = telescope or ''
     instrument = instrument or ''
-    return ('itelescope' in telescope.lower()) or ('seestar' in instrument.lower())
+    return 'itelescope' in telescope.lower()
 
 
 def _light_type_values() -> list[str]:
@@ -76,18 +76,17 @@ def _get_stack_candidates(session_id: str, precalibrated: bool):
 
     base = (
         (FitsFileModel.fitsFileSession == session_id)
-        & (FitsFileModel.fitsFileSoftDelete == False)
+        & (FitsFileModel.fitsFileHidden == False)
         & (FitsFileModel.fitsFileType.in_(_light_type_values()))
     )
 
     if precalibrated:
         return list(FitsFileModel.select().where(base))
 
-    return list(
-        FitsFileModel.select().where(
-            base & (FitsFileModel.fitsFileCalibrated == 1)
-        )
-    )
+    from astrofiler.core.utils import is_calibrated
+
+    flagged = FitsFileModel.select().where(base & (FitsFileModel.fitsFileCalibrated == 1))
+    return [record for record in flagged if is_calibrated(record)]
 
 
 def _select_best_reference_path(files) -> str | None:
@@ -104,6 +103,7 @@ def _select_best_reference_path(files) -> str | None:
         try:
             hfr_val = float(hfr)
         except Exception:
+            logger.debug("Skipping unusable HFR value %r for %s", hfr, p)
             continue
         if best_hfr is None or hfr_val < best_hfr:
             best_hfr = hfr_val
@@ -113,12 +113,11 @@ def _select_best_reference_path(files) -> str | None:
 
 
 def _default_output_path(session, file_paths: list[str], object_name: str) -> str:
-    from astrofiler.core.utils import sanitize_filesystem_name
+    from astrofiler.core.utils import stack_file_name
 
-    out_dir = os.path.dirname(file_paths[0])
-    safe_object = sanitize_filesystem_name(object_name or 'Unknown')
     date_str = str(session.fitsSessionDate) if session.fitsSessionDate else 'unknown_date'
-    return os.path.join(out_dir, f"stack_{safe_object}_{date_str}_{session.fitsSessionId}.fits")
+    return os.path.join(os.path.dirname(file_paths[0]), stack_file_name(
+        "stack", object_name, session.fitsSessionFilter, date_str, session.fitsSessionId))
 
 
 def _session_is_unstacked(session_id: str) -> bool:
@@ -127,7 +126,7 @@ def _session_is_unstacked(session_id: str) -> bool:
 
     q = FitsFileModel.select().where(
         (FitsFileModel.fitsFileSession == session_id)
-        & (FitsFileModel.fitsFileSoftDelete == False)
+        & (FitsFileModel.fitsFileHidden == False)
         & (FitsFileModel.fitsFileType.in_(_light_type_values()))
         & (FitsFileModel.fitsFileStacked == 1)
     )
@@ -144,13 +143,19 @@ def _mark_files_stacked(file_ids: list[str]) -> None:
 
 
 def stack_session(session_id: str, dry_run: bool, logger: logging.Logger, photometric: bool = False) -> bool:
-    from astrofiler.core.master_manager import get_master_manager
     from astrofiler.models import fitsSession as FitsSessionModel
+    from astrofiler.processing import (
+        DEEP,
+        PHOTOMETRIC,
+        ProcessingError,
+        StackRequest,
+        get_processing_service,
+    )
 
     try:
         session = FitsSessionModel.get_by_id(session_id)
     except Exception:
-        logger.error(f"Session not found: {session_id}")
+        logger.exception(f"Session not found: {session_id}")
         return False
 
     object_name = session.fitsSessionObjectName or 'Unknown'
@@ -176,12 +181,11 @@ def stack_session(session_id: str, dry_run: bool, logger: logging.Logger, photom
         return True
 
     if photometric:
-        from astrofiler.core.utils import sanitize_filesystem_name
+        from astrofiler.core.utils import stack_file_name
 
-        out_dir = os.path.dirname(file_paths[0])
-        safe_object = sanitize_filesystem_name(object_name or 'Unknown')
         date_str = str(session.fitsSessionDate) if session.fitsSessionDate else 'unknown_date'
-        output_path = os.path.join(out_dir, f"photometric_stack_{safe_object}_{date_str}_{session.fitsSessionId}.fits")
+        output_path = os.path.join(os.path.dirname(file_paths[0]), stack_file_name(
+            "photometric_stack", object_name, session.fitsSessionFilter, date_str, session.fitsSessionId))
     else:
         output_path = _default_output_path(session, file_paths, object_name)
 
@@ -194,6 +198,14 @@ def stack_session(session_id: str, dry_run: bool, logger: logging.Logger, photom
         if best_ref_path:
             logger.info(f"[DRY RUN]   Reference: {best_ref_path}")
         return True
+
+    # A stack made before names held the filter still counts: the session ID makes its name unique.
+    old_path = output_path
+    if session.fitsSessionFilter:
+        from astrofiler.core.utils import sanitize_filesystem_name
+        old_path = output_path.replace(f"_{sanitize_filesystem_name(session.fitsSessionFilter)}_", "_")
+    if not os.path.exists(output_path) and os.path.exists(old_path):
+        output_path = old_path
 
     if os.path.exists(output_path):
         logger.info(f"Stack already exists for session {session_id}: {output_path}")
@@ -208,24 +220,14 @@ def stack_session(session_id: str, dry_run: bool, logger: logging.Logger, photom
     logger.info(f"Stacking ({mode}) session {session_id} ({object_name})")
     logger.info(f"Output: {output_path}")
 
-    master_manager = get_master_manager()
-    if photometric:
-        ok = master_manager._create_light_stack_photometric_mean(
-            file_paths=file_paths,
-            output_path=output_path,
-            reference_path=best_ref_path,
-            progress_callback=_progress_callback,
-            thumbnail_session_id=str(session.fitsSessionId),
-        )
-    else:
-        ok = master_manager._create_master_sigma_clip(
-            file_paths=file_paths,
-            output_path=output_path,
-            cal_type='light',
-            reference_path=best_ref_path,
-            progress_callback=_progress_callback,
-            thumbnail_session_id=str(session.fitsSessionId),
-        )
+    try:
+        ok = get_processing_service().stack(
+            StackRequest(files=file_paths, output_path=output_path, mode=PHOTOMETRIC if photometric else DEEP,
+                         reference_path=best_ref_path, thumbnail_id=str(session.fitsSessionId)),
+            _progress_callback)
+    except ProcessingError as e:
+        logger.error(f"Stack failed for session {session_id}: {e}")
+        return False
 
     if not ok or not os.path.exists(output_path):
         logger.error(f"Stack failed for session {session_id}")
@@ -280,7 +282,7 @@ def main() -> int:
     parser.add_argument(
         '--photometric',
         action='store_true',
-        help='Use photometry-safe stacking (registered mean, no sigma clipping). Default is deep/pretty sigma-clipped stacking.',
+        help='Use photometry-safe stacking (registered mean, no rejection). The default is a deep stack with outlier rejection.',
     )
     parser.add_argument('-v', '--verbose', action='store_true', help='Enable verbose logging')
 
@@ -288,11 +290,13 @@ def main() -> int:
 
     logger = setup_logging(args.verbose)
     logger.info('=== AstroFiler Stack Starting ===')
-    logger.info(f"Started at: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    logger.info(f"Started at: {datetime.now().astimezone().strftime('%Y-%m-%d %H:%M:%S')}")
 
     try:
         from astrofiler.database import setup_database
         setup_database()
+        if not args.dry_run:
+            get_processing_service().load(background=False)     # one engine for the whole run
 
         sessions = _select_target_sessions(args.all, args.unstacked, args.session)
         if args.session and not sessions:
@@ -319,8 +323,8 @@ def main() -> int:
         logger.info('Stack complete')
         return 0
 
-    except Exception as e:
-        logger.error(f"Fatal error: {e}")
+    except Exception:
+        logger.exception("Fatal error")
         return 1
 
 

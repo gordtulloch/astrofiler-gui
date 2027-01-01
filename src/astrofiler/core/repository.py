@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2025-2026 Gord Tulloch
 """
 Repository management module for AstroFiler.
 
@@ -5,12 +7,12 @@ This module handles file organization, repository structure management,
 and file movement operations.
 """
 
-import configparser
 import logging
+import re
 import os
 import shutil
 
-from ..paths import default_repo_folder, default_source_folder, get_config_path
+from astrofiler.config import load_config as load_library_config
 
 logger = logging.getLogger(__name__)
 
@@ -19,18 +21,17 @@ class RepositoryManager:
     """
     Handles repository file organization and management operations.
     """
-    
+
     def __init__(self):
         """Initialize RepositoryManager with configuration."""
-        config = configparser.ConfigParser()
-        config.read(get_config_path())
-        self.sourceFolder = config.get('DEFAULT', 'source', fallback=default_source_folder())
-        self.repoFolder = config.get('DEFAULT', 'repo', fallback=default_repo_folder())
+        config = load_library_config()
+        self.sourceFolder = config.get('DEFAULT', 'source', fallback='.')
+        self.repoFolder = config.get('DEFAULT', 'repo', fallback='.')
 
     def createRepositoryStructure(self):
         """
         Create the standard repository directory structure.
-        
+
         Returns:
             bool: True if successful, False otherwise
         """
@@ -44,27 +45,27 @@ class RepositoryManager:
                 os.path.join(self.repoFolder, 'Archive'),
                 os.path.join(self.repoFolder, 'Processed'),
             ]
-            
+
             for directory in directories:
                 os.makedirs(directory, exist_ok=True)
                 logger.debug(f"Created directory: {directory}")
-            
+
             logger.info(f"Repository structure created at: {self.repoFolder}")
             return True
-            
-        except Exception as e:
-            logger.error(f"Error creating repository structure: {e}")
+
+        except Exception:
+            logger.exception("Error creating repository structure")
             return False
 
     def organizeFileByType(self, file_path, hdr, new_filename=None):
         """
         Organize a file into the appropriate repository structure based on type.
-        
+
         Args:
             file_path (str): Current path to the file
             hdr: FITS header object
             new_filename (str, optional): New filename to use
-            
+
         Returns:
             str or None: New file path if successful, None if failed
         """
@@ -72,39 +73,35 @@ class RepositoryManager:
             if not os.path.exists(file_path):
                 logger.error(f"File does not exist: {file_path}")
                 return None
-            
-            # Determine file type and destination metadata
+
+            # Determine file type and destination
             imagetyp = hdr.get('IMAGETYP', '').upper()
             object_name = hdr.get('OBJECT', 'Unknown')
             telescope = hdr.get('TELESCOP', 'Unknown')
             instrument = hdr.get('INSTRUME', 'Unknown')
-            focallen = hdr.get('FOCALLEN', 0)
-            
-            # Normalize Seestar telescope and instrument metadata
-            from ..models.fits_file import fitsFile
-            telescope, instrument = fitsFile.normalize_seestar_metadata(telescope, instrument, focallen)
 
-            # Sanitize names for filesystem and enforce underscores for telescope/instrument folders
-            import re
-
+            # Sanitize names for filesystem
             from .utils import (
                 is_dark_image_type,
                 is_flat_dark_image_type,
                 is_flat_image_type,
                 sanitize_filesystem_name,
             )
-            # Preserve spaces in object names (like "M 42"), only strip illegal characters
-            object_safe = re.sub(r'[\\/*?:"<>|]', '', object_name).strip() if object_name else 'Unknown'
-            
+            from ..models.fits_file import fitsFile
+            telescope, instrument = fitsFile.normalize_seestar_metadata(telescope, instrument, hdr.get('FOCALLEN', 0))
+
+            # Object folders keep their spaces ("M 42"); telescope and instrument folders use underscores.
+            # Leading dots go too, so a name can never step out of the repository.
+            object_safe = re.sub(r'[\\/*?:"<>|]', '', str(object_name or '')).strip().lstrip('.') or 'Unknown'
             telescope_safe = sanitize_filesystem_name(telescope).replace(' ', '_')
-            instrument_safe = sanitize_filesystem_name(instrument).replace(' ', '_')        
-                
+            instrument_safe = sanitize_filesystem_name(instrument).replace(' ', '_')
+
             # Determine destination directory
             if 'LIGHT' in imagetyp:
                 # Light frames: Light/{OBJECT}/{TELESCOPE}/{INSTRUMENT}/{DATE}/
                 date_str = self._getDateString(hdr)
                 dest_dir = os.path.join(
-                    self.repoFolder, 'Light', object_safe, 
+                    self.repoFolder, 'Light', object_safe,
                     telescope_safe, instrument_safe, date_str
                 )
             elif (
@@ -113,8 +110,8 @@ class RepositoryManager:
                 or is_flat_image_type(imagetyp)
                 or 'BIAS' in imagetyp
             ):
-                # Calibration frames: Calibrate/{TYPE}/{TELESCOPE}/{INSTRUMENT}/
-                # Normalize the type name to the canonical short form
+                # Calibration frames: Calibrate/{TYPE}/{TELESCOPE}/{INSTRUMENT}/ with the type
+                # normalised to its canonical short form
                 if is_flat_dark_image_type(imagetyp):
                     cal_type = 'FLATDARK'
                 elif is_dark_image_type(imagetyp):
@@ -130,83 +127,80 @@ class RepositoryManager:
             else:
                 # Unknown type: put in Incoming for manual sorting
                 dest_dir = os.path.join(self.repoFolder, 'Incoming')
-            
+
             # Create destination directory
             os.makedirs(dest_dir, exist_ok=True)
-            
+
             # Determine filename
-            if new_filename:
-                filename = new_filename
-            else:
-                filename = os.path.basename(file_path)
-            
+            filename = new_filename or os.path.basename(file_path)
+
             # Ensure unique filename
             dest_path = os.path.join(dest_dir, filename)
             dest_path = self._ensureUniqueFilename(dest_path)
-            
+
             # Move the file
             shutil.move(file_path, dest_path)
             logger.info(f"Moved file to repository: {dest_path}")
-            
+
             return dest_path
-            
-        except Exception as e:
-            logger.error(f"Error organizing file {file_path}: {e}")
+
+        except Exception:
+            logger.exception(f"Error organizing file {file_path}")
             return None
 
     def _getDateString(self, hdr):
         """
         Extract date string from FITS header for directory organization.
-        
+
         Args:
             hdr: FITS header object
-            
+
         Returns:
             str: Date string in YYYYMMDD format
         """
         try:
             from datetime import datetime
-            
+
             date_obs = hdr.get('DATE-OBS', '')
             if date_obs:
                 # Parse the date string
                 date_part = date_obs.split('T')[0]  # Get date part before 'T'
-                date_obj = datetime.strptime(date_part, '%Y-%m-%d')
+                date_obj = datetime.strptime(date_part, '%Y-%m-%d')  # noqa: DTZ007 -- calendar date, no zone
                 return date_obj.strftime('%Y%m%d')
             else:
                 # Use current date as fallback
-                return datetime.now().strftime('%Y%m%d')
-                
-        except Exception as e:
-            logger.error(f"Error parsing date from header: {e}")
+                return datetime.now().astimezone().strftime('%Y%m%d')
+
+        except Exception:
+            logger.exception("Error parsing date from header")
             from datetime import datetime
-            return datetime.now().strftime('%Y%m%d')
+            return datetime.now().astimezone().strftime('%Y%m%d')
 
     def _ensureUniqueFilename(self, file_path):
         """
         Ensure filename is unique by adding a counter if necessary.
-        
+
         Args:
             file_path (str): Desired file path
-            
+
         Returns:
             str: Unique file path
         """
         if not os.path.exists(file_path):
             return file_path
-        
+
         base, ext = os.path.splitext(file_path)
         counter = 1
-        
+
         while os.path.exists(f"{base}_{counter:03d}{ext}"):
             counter += 1
-        
+
         return f"{base}_{counter:03d}{ext}"
 
     def validateRepositoryStructure(self):
         """
         Validate that the repository structure exists and is accessible.
-        
+
         Returns:
             dict: Validation results with status and messages
         """
@@ -216,17 +210,17 @@ class RepositoryManager:
             'missing_directories': [],
             'permission_issues': []
         }
-        
+
         try:
             # Check if repository root exists
             if not os.path.exists(self.repoFolder):
                 results['valid'] = False
                 results['messages'].append(f"Repository root does not exist: {self.repoFolder}")
                 return results
-            
+
             # Check required directories
             required_dirs = ['Light', 'Calibrate', 'Masters']
-            
+
             for dirname in required_dirs:
                 dir_path = os.path.join(self.repoFolder, dirname)
                 if not os.path.exists(dir_path):
@@ -235,7 +229,7 @@ class RepositoryManager:
                 elif not os.access(dir_path, os.W_OK):
                     results['permission_issues'].append(dir_path)
                     results['valid'] = False
-            
+
             # Check disk space
             try:
                 statvfs = os.statvfs(self.repoFolder)
@@ -245,20 +239,20 @@ class RepositoryManager:
             except (OSError, AttributeError):
                 # statvfs not available on Windows
                 pass
-            
+
             if results['missing_directories']:
                 results['messages'].append(f"Missing directories: {', '.join(results['missing_directories'])}")
-            
+
             if results['permission_issues']:
                 results['messages'].append(f"Permission issues: {', '.join(results['permission_issues'])}")
-            
+
             if results['valid']:
                 results['messages'].append("Repository structure is valid")
-            
+
             return results
-            
+
         except Exception as e:
-            logger.error(f"Error validating repository structure: {e}")
+            logger.exception("Error validating repository structure")
             results['valid'] = False
             results['messages'].append(f"Validation error: {e}")
             return results
@@ -266,11 +260,11 @@ class RepositoryManager:
     def cleanupRepository(self, dry_run=False, progress_callback=None):
         """
         Clean up repository by removing empty directories and organizing loose files.
-        
+
         Args:
             dry_run (bool): If True, only report what would be done
             progress_callback: Optional callback for progress updates
-            
+
         Returns:
             dict: Cleanup results
         """
@@ -280,16 +274,16 @@ class RepositoryManager:
             'errors': [],
             'actions': []
         }
-        
+
         try:
             logger.info(f"Starting repository cleanup (dry_run={dry_run})")
-            
+
             # Find empty directories
             empty_dirs = []
             for root, dirs, files in os.walk(self.repoFolder, topdown=False):
                 if not dirs and not files and root != self.repoFolder:
                     empty_dirs.append(root)
-            
+
             # Remove empty directories
             for empty_dir in empty_dirs:
                 try:
@@ -302,8 +296,8 @@ class RepositoryManager:
                 except Exception as e:
                     error_msg = f"Error removing directory {empty_dir}: {e}"
                     results['errors'].append(error_msg)
-                    logger.error(error_msg)
-            
+                    logger.exception(error_msg)
+
             # Look for misplaced FITS files in the repository root
             for item in os.listdir(self.repoFolder):
                 item_path = os.path.join(self.repoFolder, item)
@@ -322,24 +316,24 @@ class RepositoryManager:
                     except Exception as e:
                         error_msg = f"Error moving file {item}: {e}"
                         results['errors'].append(error_msg)
-                        logger.error(error_msg)
-            
+                        logger.exception(error_msg)
+
             if progress_callback:
                 progress_callback(100, 100, "Cleanup completed")
-            
+
             logger.info(f"Repository cleanup completed: {results['empty_dirs_removed']} empty dirs, {results['files_organized']} files organized")
             return results
-            
+
         except Exception as e:
             error_msg = f"Error during repository cleanup: {e}"
             results['errors'].append(error_msg)
-            logger.error(error_msg)
+            logger.exception(error_msg)
             return results
 
     def getRepositoryStats(self):
         """
         Get statistics about the repository contents.
-        
+
         Returns:
             dict: Repository statistics
         """
@@ -352,57 +346,57 @@ class RepositoryManager:
             'directory_breakdown': {},
             'error_count': 0
         }
-        
+
         try:
-            for root, dirs, files in os.walk(self.repoFolder):
+            for root, _dirs, files in os.walk(self.repoFolder):
                 for file in files:
                     if file.lower().endswith(('.fit', '.fits', '.fts')):
                         file_path = os.path.join(root, file)
-                        
+
                         try:
                             # Get file size
                             file_size = os.path.getsize(file_path)
                             stats['total_size_gb'] += file_size / (1024**3)
                             stats['total_files'] += 1
-                            
+
                             # Categorize by directory structure
                             rel_path = os.path.relpath(root, self.repoFolder)
                             path_parts = rel_path.split(os.sep)
-                            
+
                             if path_parts[0] == 'Light':
                                 stats['light_frames'] += 1
                             elif path_parts[0] == 'Calibrate':
                                 stats['calibration_frames'] += 1
                             elif path_parts[0] == 'Masters':
                                 stats['master_frames'] += 1
-                            
+
                             # Directory breakdown
                             category = path_parts[0] if path_parts[0] != '.' else 'Root'
                             if category not in stats['directory_breakdown']:
                                 stats['directory_breakdown'][category] = 0
                             stats['directory_breakdown'][category] += 1
-                            
-                        except Exception as e:
+
+                        except Exception:
                             stats['error_count'] += 1
-                            logger.error(f"Error processing file {file_path}: {e}")
-            
+                            logger.exception(f"Error processing file {file_path}")
+
             logger.info(f"Repository stats: {stats['total_files']} files, {stats['total_size_gb']:.2f} GB")
             return stats
-            
-        except Exception as e:
-            logger.error(f"Error gathering repository statistics: {e}")
+
+        except Exception:
+            logger.exception("Error gathering repository statistics")
             stats['error_count'] += 1
             return stats
 
     def backupRepository(self, backup_path, compress=True, progress_callback=None):
         """
         Create a backup of the repository.
-        
+
         Args:
             backup_path (str): Path for the backup file/directory
             compress (bool): Whether to create a compressed backup
             progress_callback: Optional callback for progress updates
-            
+
         Returns:
             dict: Backup results
         """
@@ -413,11 +407,11 @@ class RepositoryManager:
             'files_backed_up': 0,
             'error_message': None
         }
-        
+
         try:
             if progress_callback:
                 progress_callback(0, 100, "Starting backup...")
-            
+
             if compress:
                 # Create compressed backup
                 import tarfile
@@ -426,7 +420,7 @@ class RepositoryManager:
             else:
                 # Create uncompressed copy
                 shutil.copytree(self.repoFolder, backup_path, dirs_exist_ok=True)
-            
+
             # Get backup size and file count
             if compress:
                 results['backup_size_gb'] = os.path.getsize(backup_path) / (1024**3)
@@ -439,17 +433,17 @@ class RepositoryManager:
                 stats = backup_stats.getRepositoryStats()
                 results['backup_size_gb'] = stats['total_size_gb']
                 results['files_backed_up'] = stats['total_files']
-            
+
             results['success'] = True
-            
+
             if progress_callback:
                 progress_callback(100, 100, "Backup completed")
-            
+
             logger.info(f"Repository backup completed: {results['backup_size_gb']:.2f} GB, {results['files_backed_up']} files")
-            
+
         except Exception as e:
             error_msg = f"Error creating backup: {e}"
             results['error_message'] = error_msg
-            logger.error(error_msg)
-        
+            logger.exception(error_msg)
+
         return results
