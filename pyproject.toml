@@ -43,6 +43,7 @@ dependencies = [
     "astroalign",  # used by master_manager for light-frame alignment
     "keyring>=24",  # system credential store for the SFTP password
     "paramiko>=3.0",
+    "certifi",  # certificates for the update check in packaged builds
     "defusedxml>=0.7",  # SFTP downloads
 ]
 

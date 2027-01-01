@@ -16,6 +16,7 @@ import json
 import os
 import shlex
 import shutil
+import ssl
 import subprocess
 import sys
 import threading
@@ -23,6 +24,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+import certifi
 from PySide6.QtCore import QObject, QSettings, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
@@ -71,6 +73,13 @@ def _is_newer(latest: str, current: str) -> bool:
     return latest_t > current_t
 
 
+def _ssl_context() -> ssl.SSLContext:
+    """The system's certificates plus certifi's: a packaged app often cannot find the system's."""
+    context = ssl.create_default_context()
+    context.load_verify_locations(certifi.where())
+    return context
+
+
 def _fetch_latest_release(timeout_s: float = 3.5) -> ReleaseInfo | None:
     req = urllib.request.Request(
         GITHUB_LATEST_RELEASE_API,
@@ -82,7 +91,7 @@ def _fetch_latest_release(timeout_s: float = 3.5) -> ReleaseInfo | None:
         method="GET",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        with urllib.request.urlopen(req, timeout=timeout_s, context=_ssl_context()) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         tag = str(data.get("tag_name") or "").strip()
         url = str(data.get("html_url") or "").strip() or GITHUB_RELEASES_LATEST_PAGE
@@ -99,6 +108,8 @@ class _UpdateSignal(QObject):
 
 def _find_upgrade_script() -> Path | None:
     """Locate an upgrade script by walking up from this module."""
+    if getattr(sys, "frozen", False):  # an installed build is upgraded with its installer
+        return None
     here = Path(__file__).resolve()
     candidates: list[Path]
     if os.name == "nt":
@@ -207,7 +218,7 @@ def schedule_update_prompt(
 
             if not _is_newer(release.tag_name, current_version):
                 if show_if_up_to_date:
-                    QMessageBox.information(parent, "AstroFiler", "You are at the current version")
+                    QMessageBox.information(parent, "AstroFiler", f"You are at the current version ({current_version})")
                 return
 
             if (not force) and ignored and _normalize_version_str(ignored) == _normalize_version_str(release.tag_name):
@@ -216,7 +227,8 @@ def schedule_update_prompt(
             box = QMessageBox(parent)
             box.setIcon(QMessageBox.Information)
             box.setWindowTitle("New version available")
-            box.setText("New version available")
+            box.setText(f"AstroFiler {_normalize_version_str(release.tag_name)} is available. "
+                        f"You have {current_version}.")
 
             update_btn = box.addButton("Update", QMessageBox.AcceptRole)
             ignore_btn = box.addButton("Ignore", QMessageBox.RejectRole)

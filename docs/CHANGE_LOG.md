@@ -2,6 +2,7 @@
 
 ## Version 1.3.0 (unreleased)
 
+- **Update check works in installed builds**: it now brings its own certificates, without which it could fail unnoticed on macOS and some Linux systems. The messages name the new and current versions, and an installed build opens the download page instead of looking for an upgrade script.
 - **Moving from a source install**: when AstroFiler starts and finds no database it asks whether to **Install New** or **Migrate from Existing**. Migrating copies the database and settings from your old `astrofiler-gui` folder and upgrades the copy; the old folder is not changed. Close the old AstroFiler first. Your image files stay where they are, so keep them.
 - **Builds brought in line with Galileo**: the Linux and Raspberry Pi AppImages no longer bundle their own GLib libraries, which clash with the host's, and the Apple silicon build runs on `macos-15`.
 - **Launchers no longer update AstroFiler.** The Windows, Linux and macOS launchers, and the ones the installers create, used to reset the folder to the latest code from GitHub on every start. Upgrading is now a deliberate step with the upgrade scripts. If you installed an earlier version, run the installer again to replace your launchers.
