@@ -2,6 +2,7 @@
 
 ## Version 1.3.0 (unreleased)
 
+- **Launchers no longer update AstroFiler.** The Windows, Linux and macOS launchers, and the ones the installers create, used to reset the folder to the latest code from GitHub on every start. Upgrading is now a deliberate step with the upgrade scripts. If you installed an earlier version, run the installer again to replace your launchers.
 - **Library rebuilt on the Galileo project's current code.** The catalog, ingest, sessions, calibration, masters, processing and screens are replaced with Galileo's later versions, adapted to `astrofiler.ini`, AstroFiler's paths and keyring. New views: **Calibration**, **Masters**, **Mappings** and **Cloud Sync** (previously dialogs or missing) and **Processing Settings** (Siril 1.4 or the built-in engine, with finishing recipes).
 - **Your catalog is upgraded on first start** (migrations 013-019). Back up `astrofiler.db` first: an older AstroFiler cannot use the upgraded file.
 - **Calibration change**: a dark master already contains the bias, so light frames now have the dark *or* the bias subtracted, never both. Calibrated frames made before this can differ slightly if re-made.
