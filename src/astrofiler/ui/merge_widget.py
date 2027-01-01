@@ -1,15 +1,30 @@
-import os
-import logging
 import configparser
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
-                               QLabel, QPushButton, QLineEdit, QCheckBox, 
-                               QTextEdit, QGroupBox, QMessageBox, QProgressDialog, QApplication)
-from PySide6.QtGui import QFont
-from astropy.io import fits
+import logging
+import os
 
-from astrofiler.models import fitsFile as FitsFileModel, fitsSession as FitsSessionModel
-from ..paths import get_config_path, default_repo_folder
+from astropy.io import fits
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QProgressDialog,
+    QPushButton,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
+
+from astrofiler.models import fitsFile as FitsFileModel
+from astrofiler.models import fitsSession as FitsSessionModel
+
+from ..paths import default_repo_folder, get_config_path
 
 logger = logging.getLogger(__name__)
 
@@ -136,7 +151,7 @@ class MergeWidget(QWidget):
             to_count = len(to_files)
             
             # Display preview
-            preview_text = f"PREVIEW - No changes will be made:\n\n"
+            preview_text = "PREVIEW - No changes will be made:\n\n"
             preview_text += f"From Object: '{from_object}' ({from_count} files)\n"
             preview_text += f"To Object: '{to_object}' ({to_count} files)\n\n"
             
@@ -205,7 +220,7 @@ class MergeWidget(QWidget):
 
             # Create progress dialog
             total_files = len(files_to_merge)
-            progress_dialog = QProgressDialog(f"Initializing merge operation...", "Cancel", 0, total_files + 2, self)
+            progress_dialog = QProgressDialog("Initializing merge operation...", "Cancel", 0, total_files + 2, self)
             progress_dialog.setWindowTitle("Merging Objects")
             progress_dialog.setWindowModality(Qt.WindowModal)
             progress_dialog.setMinimumDuration(0)
@@ -220,7 +235,7 @@ class MergeWidget(QWidget):
             header_updated_count = 0
             errors = []
 
-            result_text = f"MERGE EXECUTION RESULTS:\n\n"
+            result_text = "MERGE EXECUTION RESULTS:\n\n"
             result_text += f"From: '{from_object}' → To: '{to_object}'\n"
             result_text += f"Change filenames: {'Yes' if change_files else 'No'}\n"
             result_text += f"Total files to process: {total_files}\n\n"
@@ -252,7 +267,7 @@ class MergeWidget(QWidget):
                         else:
                             # Target exists: move all files from old to new directory
                             logger.info(f"Moving files from {old_object_dir} to existing {new_object_dir}")
-                            progress_dialog.setLabelText(f"Moving files to existing directory...")
+                            progress_dialog.setLabelText("Moving files to existing directory...")
                             QApplication.processEvents()
                             
                             for filename in os.listdir(old_object_dir):
@@ -271,7 +286,7 @@ class MergeWidget(QWidget):
                                 pass  # Directory not empty, leave it
                                 
                     except Exception as dir_error:
-                        error_msg = f"Error handling directory {old_object_dir}: {str(dir_error)}"
+                        error_msg = f"Error handling directory {old_object_dir}: {dir_error!s}"
                         errors.append(error_msg)
                         logger.error(error_msg)
             
@@ -352,7 +367,7 @@ class MergeWidget(QWidget):
                                     moved_count += 1
                                     
                             except Exception as file_error:
-                                error_msg = f"Error processing file {current_file_path}: {str(file_error)}"
+                                error_msg = f"Error processing file {current_file_path}: {file_error!s}"
                                 errors.append(error_msg)
                                 logger.error(error_msg)
                         else:
@@ -360,7 +375,7 @@ class MergeWidget(QWidget):
                     
                     
                 except Exception as e:
-                    error_msg = f"Error processing {fits_file.fitsFileName}: {str(e)}"
+                    error_msg = f"Error processing {fits_file.fitsFileName}: {e!s}"
                     errors.append(error_msg)
                     logger.error(error_msg)
             
@@ -377,7 +392,7 @@ class MergeWidget(QWidget):
                     session.save()
                     sessions_updated += 1
             except Exception as e:
-                error_msg = f"Error querying/updating Sessions: {str(e)}"
+                error_msg = f"Error querying/updating Sessions: {e!s}"
                 errors.append(error_msg)
                 logger.error(error_msg)
             
@@ -411,7 +426,7 @@ class MergeWidget(QWidget):
                 for error in errors:
                     result_text += f"- {error}\n"
             
-            result_text += f"\nMerge completed!"
+            result_text += "\nMerge completed!"
             
             self.results_text.setPlainText(result_text)
             
@@ -432,9 +447,9 @@ class MergeWidget(QWidget):
             # Close progress dialog on error
             if 'progress_dialog' in locals():
                 progress_dialog.close()
-            error_msg = f"Critical error during merge execution: {str(e)}"
+            error_msg = f"Critical error during merge execution: {e!s}"
             logger.error(error_msg)
-            QMessageBox.critical(self, "Merge Error", f"A critical error occurred during merge: {str(e)}")
+            QMessageBox.critical(self, "Merge Error", f"A critical error occurred during merge: {e!s}")
             self.results_text.setPlainText(f"CRITICAL ERROR: {error_msg}")
 
     def cleanup_empty_directories(self, repo_folder):

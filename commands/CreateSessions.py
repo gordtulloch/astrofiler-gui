@@ -47,11 +47,11 @@ Example:
     python CreateSessions.py -q
 """
 
-import sys
-import os
 import argparse
-import logging
 import configparser
+import logging
+import os
+import sys
 from datetime import datetime
 
 # Configure Python path for new package structure - must be before any astrofiler imports
@@ -64,6 +64,7 @@ if src_path in sys.path:
 sys.path.insert(0, src_path)
 from astrofiler.paths import DEFAULT_CONFIG_PATH, get_log_path
 
+
 def ensure_astrofiler_imports():
     """Ensure astrofiler package can be imported correctly from src directory"""
     global src_path
@@ -72,7 +73,9 @@ def ensure_astrofiler_imports():
 
 from astrofiler.core import fitsProcessing
 from astrofiler.database import setup_database
-from astrofiler.models import fitsFile as FitsFileModel, fitsSession as FitsSessionModel
+from astrofiler.models import fitsFile as FitsFileModel
+from astrofiler.models import fitsSession as FitsSessionModel
+
 
 def setup_logging(verbose=False):
     """Setup logging configuration."""
@@ -228,7 +231,7 @@ Examples:
         if args.update_quality:
             logger.info("Update-quality mode: Will update quality metrics for all existing sessions")
             sessions_updated = update_session_quality_metrics(processor, logger)
-            logger.info(f"=== Quality Metrics Update Complete ===")
+            logger.info("=== Quality Metrics Update Complete ===")
             logger.info(f"Updated quality metrics for {sessions_updated} sessions")
             return 0
         
@@ -288,7 +291,7 @@ Examples:
             total_calib_sessions = create_calibration_sessions(processor, logger)
         
         # Report results
-        logger.info(f"=== Session Creation Complete ===")
+        logger.info("=== Session Creation Complete ===")
         if create_lights:
             logger.info(f"Light sessions created: {total_light_sessions}")
         if create_calibs:
@@ -298,10 +301,10 @@ Examples:
         
         if args.regenerate:
             logger.info("=== Session Regeneration Complete ===")
-            logger.info(f"All existing sessions were cleared and recreated")
+            logger.info("All existing sessions were cleared and recreated")
         elif args.new_only:
             logger.info("=== New-Only Session Creation Complete ===")
-            logger.info(f"Sessions created only for files without existing sessions")
+            logger.info("Sessions created only for files without existing sessions")
         
         if total_sessions == 0:
             if args.regenerate:

@@ -1,20 +1,30 @@
-import os
-import logging
 import configparser
+import logging
+import os
 import zipfile
-from datetime import datetime
-
-from PySide6.QtCore import QThread, Signal, Qt, QUrl
-from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QGroupBox, 
-                               QFormLayout, QListWidget, QLineEdit, QPushButton, 
-                               QCheckBox, QFileDialog, QMessageBox, QProgressDialog,
-                               QApplication)
-from PySide6.QtGui import QDesktopServices
 
 from astropy.io import fits
+from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QDialog,
+    QFileDialog,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLineEdit,
+    QListWidget,
+    QMessageBox,
+    QProgressDialog,
+    QPushButton,
+    QVBoxLayout,
+)
+
 from astrofiler.core import fitsProcessing
+
+from ..paths import default_source_folder, get_config_path
 from ..services.telescope import smart_telescope_manager
-from ..paths import get_config_path, default_source_folder
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +74,7 @@ class TelescopeDownloadWorker(QThread):
                 hdul.flush()
                 
         except Exception as e:
-            self.progress_updated.emit(f"Warning: Could not modify headers for {os.path.basename(fits_path)}: {str(e)}")
+            self.progress_updated.emit(f"Warning: Could not modify headers for {os.path.basename(fits_path)}: {e!s}")
     
     def _unzip_file(self, zip_path):
         """Unzip a file and return the path to the extracted file."""
@@ -297,7 +307,7 @@ class TelescopeDownloadWorker(QThread):
             self.progress_percent_updated.emit(95)
             
             # Step 5: Generate completion message
-            completion_message = f"Download completed!\n\n"
+            completion_message = "Download completed!\n\n"
             completion_message += f"Downloaded: {downloaded_files} files\n"
             completion_message += f"Registered in database: {registered_files} files\n"
             
@@ -310,7 +320,7 @@ class TelescopeDownloadWorker(QThread):
             if self.delete_files:
                 completion_message += f"\nDeleted from telescope: {deleted_files} files"
             
-            completion_message += f"\n\nFiles processed and moved to repository structure"
+            completion_message += "\n\nFiles processed and moved to repository structure"
             
             self.progress_percent_updated.emit(100)
             self.download_completed.emit(completion_message)
@@ -318,8 +328,8 @@ class TelescopeDownloadWorker(QThread):
             
         except Exception as e:
             if not self._stop_requested:
-                self.error_occurred.emit(f"Unexpected error during download: {str(e)}")
-                logger.error(f"Unexpected error during download: {str(e)}")
+                self.error_occurred.emit(f"Unexpected error during download: {e!s}")
+                logger.error(f"Unexpected error during download: {e!s}")
 
 
 class SmartTelescopeDownloadDialog(QDialog):

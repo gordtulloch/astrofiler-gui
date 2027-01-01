@@ -36,6 +36,7 @@ if src_path in sys.path:
 sys.path.insert(0, src_path)
 from astrofiler.paths import DEFAULT_CONFIG_PATH, get_log_path
 
+
 def ensure_astrofiler_imports():
     """Ensure astrofiler package can be imported correctly from src directory"""
     global src_path
@@ -44,6 +45,7 @@ def ensure_astrofiler_imports():
 
 from astrofiler.core import fitsProcessing
 from astrofiler.database import setup_database
+
 
 def setup_logging(verbose=False):
     """Setup logging configuration."""
@@ -137,7 +139,7 @@ Examples:
             for session_id in updated_sessions:
                 logger.info(f"  - {session_id}")
         
-        print(f"Session linking completed successfully!")
+        print("Session linking completed successfully!")
         print(f"Updated {len(updated_sessions)} light sessions with calibration links")
         print(f"Processing time: {processing_time}")
         

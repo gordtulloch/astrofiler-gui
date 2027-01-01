@@ -6,14 +6,13 @@ for better maintainability and modularity.
 """
 
 # Import main GUI class for easy access
-from .main_window import AstroFilerGUI
-
 # Import dialog classes that might be used by other modules
 from .download_dialog import SmartTelescopeDownloadDialog
+from .main_window import AstroFilerGUI
 from .mappings_dialog import MappingsDialog
 
 __all__ = [
     'AstroFilerGUI',
-    'SmartTelescopeDownloadDialog',
-    'MappingsDialog'
+    'MappingsDialog',
+    'SmartTelescopeDownloadDialog'
 ]

@@ -4,25 +4,27 @@ Astrofiler Smart Telescope Integration
 Handles communication with smart telescopes like SEESTAR for automated file retrieval.
 """
 
-import socket
-import ipaddress
-import os
-import logging
 import configparser
-from concurrent.futures import ThreadPoolExecutor, as_completed
-import time
 import ftplib
-import numpy as np
 import hashlib
+import ipaddress
+import logging
+import os
+import socket
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
+
+import numpy as np
 from astropy.io import fits
+
 from .. import __version__
-from ..models import fitsSession, fitsFile
 from ..core import get_master_calibration_path
 from ..core.utils import fits_image_data
-
 from ..credentials import ITELESCOPE_PASSWORD, get_ini_secret
+from ..models import fitsFile, fitsSession
 from ..paths import get_config_path
+
 # Configure logging
 logger = logging.getLogger(__name__)
 
@@ -32,8 +34,8 @@ logging.getLogger('SMB.SMBConnection').setLevel(logging.WARNING)
 logging.getLogger('SMB.SMBProtocol').setLevel(logging.WARNING)
 
 try:
+    from smb.base import NotConnectedError, NotReadyError
     from smb.SMBConnection import SMBConnection
-    from smb.base import NotReadyError, NotConnectedError
     SMB_AVAILABLE = True
 except ImportError:
     SMB_AVAILABLE = False
@@ -414,7 +416,7 @@ class SmartTelescopeManager:
                 ftp.login(username, password)
                 logger.info(f"Successfully connected to FTP service at {ip} (authenticated as {username})")
             else:
-                logger.debug(f"Using anonymous login")
+                logger.debug("Using anonymous login")
                 ftp.login()  # Anonymous login
                 logger.info(f"Successfully connected to FTP service at {ip} (anonymous)")
             
@@ -981,19 +983,15 @@ class SmartTelescopeManager:
         try:
             # Remove 'calibrated' prefix and file extension
             base_name = filename.lower()
-            if base_name.startswith('calibrated'):
-                base_name = base_name[10:]  # Remove 'calibrated' prefix
-            if base_name.startswith('_'):
-                base_name = base_name[1:]  # Remove leading underscore
+            base_name = base_name.removeprefix('calibrated')  # Remove 'calibrated' prefix
+            base_name = base_name.removeprefix('_')  # Remove leading underscore
             
             # Remove file extension
             if base_name.endswith('.fit.zip'):
                 base_name = base_name[:-8]  # Remove '.fit.zip' extension
             elif base_name.endswith('.fits'):
                 base_name = base_name[:-5]
-            elif base_name.endswith('.fit'):
-                base_name = base_name[:-4]
-            elif base_name.endswith('.fts'):
+            elif base_name.endswith('.fit') or base_name.endswith('.fts'):
                 base_name = base_name[:-4]
             
             # Extract first part which might be object name
@@ -1131,9 +1129,9 @@ class SmartTelescopeManager:
                 ftp.login(username, password)
                 logger.debug(f"FTP login successful (authenticated as {username})")
             else:
-                logger.debug(f"Using anonymous login for download")
+                logger.debug("Using anonymous login for download")
                 ftp.login()  # Anonymous login
-                logger.debug(f"FTP login successful (anonymous)")
+                logger.debug("FTP login successful (anonymous)")
             
             try:
                 # Create local directory if it doesn't exist
@@ -1300,10 +1298,9 @@ def _update_calibrated_frame_header(header, calibration_steps, bias_master, dark
         calibrated_data: Calibrated image data array
         light_path: Original light frame path
     """
-    import numpy as np
-    import hashlib
     import os
-    from datetime import datetime
+
+    import numpy as np
     
     # =================================================================
     # PRIMARY CALIBRATION IDENTIFICATION
@@ -1597,7 +1594,7 @@ def calibrate_light_frame(light_path, dark_master=None, flat_master=None, bias_m
         }
         
     except Exception as e:
-        return {"error": f"Failed to calibrate light frame: {str(e)}"}
+        return {"error": f"Failed to calibrate light frame: {e!s}"}
 
 
 def calibrate_session_lights(session_id, progress_callback=None, force_recalibrate=False):
@@ -1695,7 +1692,7 @@ def calibrate_session_lights(session_id, progress_callback=None, force_recalibra
         }
         
     except Exception as e:
-        return {"error": f"Failed to calibrate session lights: {str(e)}"}
+        return {"error": f"Failed to calibrate session lights: {e!s}"}
 
 
 def get_session_master_frames(session_id):

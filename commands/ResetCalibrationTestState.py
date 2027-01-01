@@ -20,10 +20,10 @@ Notes:
     - This is intended for testing. It will remove any file that starts with "cal_".
 """
 
-import os
-import sys
 import argparse
 import logging
+import os
+import sys
 
 # Configure Python path for new package structure - must be before any astrofiler imports
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -33,11 +33,10 @@ src_path = os.path.join(project_root, 'src')
 if src_path in sys.path:
     sys.path.remove(src_path)
 sys.path.insert(0, src_path)
-from astrofiler.paths import get_log_path
-
 from astrofiler.database import setup_database
-from astrofiler.models import fitsFile as FitsFileModel
 from astrofiler.exceptions import DatabaseError
+from astrofiler.models import fitsFile as FitsFileModel
+from astrofiler.paths import get_log_path
 
 
 def setup_logging(verbose: bool) -> logging.Logger:

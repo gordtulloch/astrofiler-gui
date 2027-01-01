@@ -5,9 +5,9 @@ Handles native FITS files - the primary format for astronomical images.
 """
 
 import logging
-from typing import List
-from ....types import FilePath
+
 from ....exceptions import FileProcessingError
+from ....types import FilePath
 from .. import BaseFileFormatHandler
 
 logger = logging.getLogger(__name__)
@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 class FitsFileHandler(BaseFileFormatHandler):
     """Handler for FITS format files."""
     
-    def _get_supported_extensions(self) -> List[str]:
+    def _get_supported_extensions(self) -> list[str]:
         """FITS file extensions."""
         return ['.fits', '.fit', '.fts']
     

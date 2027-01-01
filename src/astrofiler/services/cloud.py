@@ -1,7 +1,6 @@
-import os
-import logging
 import hashlib
-from pathlib import Path
+import logging
+import os
 
 # Debug flag: if True, only report actions; if False, perform sync
 DEBUG = False
@@ -161,7 +160,7 @@ def _get_gcs_client(auth_info):
         from google.cloud import storage
         from google.oauth2 import service_account
         
-        if 'auth_string' in auth_info and auth_info['auth_string']:
+        if auth_info.get('auth_string'):
             # Check if it's a file path to a service account key
             auth_path = auth_info['auth_string']
             if os.path.exists(auth_path) and auth_path.endswith('.json'):

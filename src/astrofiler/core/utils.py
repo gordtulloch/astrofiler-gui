@@ -5,14 +5,13 @@ This module contains common utility functions used throughout the application
 for path normalization, string sanitization, and FITS header processing.
 """
 
-import os
-import logging
 import configparser
-from typing import Optional, Dict, Any, List, Union
-from pathlib import Path
+import logging
+import os
+from typing import Any
 
-from ..types import FilePath, FitsHeaderDict
-from ..paths import get_config_path, default_repo_folder
+from ..paths import default_repo_folder, get_config_path
+from ..types import FilePath
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +41,7 @@ def fits_image_data(hdul):
     return None, hdul[0].header
 
 
-def normalize_file_path(file_path: Optional[FilePath]) -> Optional[str]:
+def normalize_file_path(file_path: FilePath | None) -> str | None:
     """
     Normalize file paths to use forward slashes consistently.
     
@@ -57,7 +56,7 @@ def normalize_file_path(file_path: Optional[FilePath]) -> Optional[str]:
     return None
 
 
-def sanitize_filesystem_name(name: Optional[Union[str, Any]]) -> str:
+def sanitize_filesystem_name(name: str | Any | None) -> str:
     """
     Sanitize a string for use in filesystem paths and filenames.
     
@@ -97,34 +96,34 @@ def sanitize_filesystem_name(name: Optional[Union[str, Any]]) -> str:
     return sanitized
 
 
-def normalize_image_type(image_type: Optional[Union[str, Any]]) -> str:
+def normalize_image_type(image_type: str | Any | None) -> str:
     """Normalize image type strings for reliable matching."""
     if image_type is None:
         return ""
     return "".join(ch for ch in str(image_type).upper() if ch.isalnum())
 
 
-def is_flat_dark_image_type(image_type: Optional[Union[str, Any]]) -> bool:
+def is_flat_dark_image_type(image_type: str | Any | None) -> bool:
     """Return True when the image type represents a flat-dark frame."""
     normalized = normalize_image_type(image_type)
     return "FLATDARK" in normalized or "DARKFLAT" in normalized
 
 
-def is_dark_image_type(image_type: Optional[Union[str, Any]]) -> bool:
+def is_dark_image_type(image_type: str | Any | None) -> bool:
     """Return True for regular dark frames, excluding flat-darks."""
     normalized = normalize_image_type(image_type)
     return "DARK" in normalized and not is_flat_dark_image_type(normalized)
 
 
-def is_flat_image_type(image_type: Optional[Union[str, Any]]) -> bool:
+def is_flat_image_type(image_type: str | Any | None) -> bool:
     """Return True for regular flat frames, excluding flat-darks."""
     normalized = normalize_image_type(image_type)
     return "FLAT" in normalized and not is_flat_dark_image_type(normalized)
 
 
 def exposures_match(
-    exposure_a: Optional[Union[str, float, int]],
-    exposure_b: Optional[Union[str, float, int]],
+    exposure_a: str | float | None,
+    exposure_b: str | float | None,
     tolerance: float = 1e-3,
 ) -> bool:
     """Compare exposure values numerically with a small tolerance."""
@@ -136,7 +135,7 @@ def exposures_match(
         return str(exposure_a) == str(exposure_b)
 
 
-def session_to_calibration_criteria(session: Any) -> Dict[str, Any]:
+def session_to_calibration_criteria(session: Any) -> dict[str, Any]:
     """Build master-matching criteria from a session-like object."""
     return {
         'telescope': getattr(session, 'fitsSessionTelescope', None),
@@ -151,7 +150,7 @@ def session_to_calibration_criteria(session: Any) -> Dict[str, Any]:
     }
 
 
-def dwarfFixHeader(hdr: Any, root: str, file: str) -> Union[Any, bool]:
+def dwarfFixHeader(hdr: Any, root: str, file: str) -> Any | bool:
     """
     Fix FITS headers for DWARF telescope files based on folder structure and filenames.
     
@@ -443,7 +442,7 @@ def clearMappingCache() -> None:
         logger.info("Header mapping cache cleared")
 
 
-def get_master_calibration_path() -> Optional[str]:
+def get_master_calibration_path() -> str | None:
     """
     Get the master calibration frames path from configuration.
     

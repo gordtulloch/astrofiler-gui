@@ -24,19 +24,19 @@ __email__ = "gord.tulloch@gmail.com"
 # Import core functionality for convenient access
 try:
     from .core import (
-        fitsProcessing,
-        FileProcessor,
         CalibrationProcessor,
         EnhancedQualityAnalyzer,
-        RepositoryManager,
+        FileProcessor,
         MasterFrameManager,
+        RepositoryManager,
+        clearMappingCache,
+        dwarfFixHeader,
+        fitsProcessing,
+        get_master_calibration_path,
         get_master_manager,
+        mapFitsHeader,
         normalize_file_path,
         sanitize_filesystem_name,
-        dwarfFixHeader,
-        mapFitsHeader,
-        clearMappingCache,
-        get_master_calibration_path
     )
 except ImportError as e:
     # Core dependencies might not be available in all environments
@@ -44,48 +44,47 @@ except ImportError as e:
     warnings.warn(f"Core modules not available: {e}", ImportWarning)
 
 # Import type definitions
-from .types import (
-    FitsHeaderDict,
-    FilePath,
-    SessionId,
-    FileId,
-    QualityMetrics,
-    ProcessingOptions,
-    FitsFileInfo,
-    QualityResult,
-    SessionInfo,
-    ProgressCallback,
-    ProcessingResult,
-    CalibrationResult
-)
+# Import configuration
+from .config import AstroFilerConfig, ConfigManager, get_config
 
 # Import exception classes
 from .exceptions import (
     AstroFilerError,
+    CalibrationError,
+    CloudSyncError,
+    ConfigurationError,
     DatabaseError,
     FileProcessingError,
     FitsHeaderError,
-    CalibrationError,
+    QualityAnalysisError,
     RepositoryError,
     TelescopeConnectionError,
-    CloudSyncError,
-    ConfigurationError,
     ValidationError,
-    QualityAnalysisError
 )
-
-# Import configuration
-from .config import get_config, ConfigManager, AstroFilerConfig
+from .types import (
+    CalibrationResult,
+    FileId,
+    FilePath,
+    FitsFileInfo,
+    FitsHeaderDict,
+    ProcessingOptions,
+    ProcessingResult,
+    ProgressCallback,
+    QualityMetrics,
+    QualityResult,
+    SessionId,
+    SessionInfo,
+)
 
 # Import database functionality
 try:
     from .database import (
         DatabaseManager,
-        get_db_manager,
-        setup_database,
         create_migration,
+        get_db_manager,
+        get_migration_status,
         run_migrations,
-        get_migration_status
+        setup_database,
     )
 except ImportError as e:
     # Database dependencies might not be available
@@ -94,14 +93,7 @@ except ImportError as e:
 
 # Import database models
 try:
-    from .models import (
-        BaseModel,
-        db,
-        fitsFile,
-        fitsSession,
-        Mapping,
-        Masters
-    )
+    from .models import BaseModel, Mapping, Masters, db, fitsFile, fitsSession
 except ImportError as e:
     # Model dependencies might not be available
     import warnings

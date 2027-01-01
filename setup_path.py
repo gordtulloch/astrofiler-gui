@@ -8,8 +8,8 @@ Usage:
     import setup_path  # This automatically configures the path
     from astrofiler.core import fitsProcessing
 """
-import sys
 import os
+import sys
 
 # Get the project root directory (where this file is located)
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))

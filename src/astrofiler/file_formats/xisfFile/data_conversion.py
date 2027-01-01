@@ -4,14 +4,14 @@ Data conversion utilities for XISF to FITS conversion.
 This module handles data type conversion, validation, and preparation for FITS format.
 """
 
-import numpy as np
 import logging
-from typing import Tuple, Any, Optional, Union
 from enum import Enum
+
+import numpy as np
 
 logger = logging.getLogger(__name__)
 
-def prepare_fits_data(data: np.ndarray, sample_format: Union[str, Enum]) -> Tuple[np.ndarray, int]:
+def prepare_fits_data(data: np.ndarray, sample_format: str | Enum) -> tuple[np.ndarray, int]:
     """
     Prepare image data for FITS format by ensuring correct data types and byte order.
     
@@ -106,7 +106,7 @@ def prepare_fits_data(data: np.ndarray, sample_format: Union[str, Enum]) -> Tupl
         logger.error(f"Error preparing FITS data: {e}")
         raise
 
-def validate_data_integrity(data: np.ndarray, expected_pixels: Optional[int] = None, sample_format: Optional[Union[str, Enum]] = None) -> bool:
+def validate_data_integrity(data: np.ndarray, expected_pixels: int | None = None, sample_format: str | Enum | None = None) -> bool:
     """
     Validate the integrity of image data.
     
@@ -148,7 +148,7 @@ def validate_data_integrity(data: np.ndarray, expected_pixels: Optional[int] = N
         logger.error(f"Error validating data integrity: {e}")
         return False
 
-def log_data_statistics(data: np.ndarray, sample_format: Union[str, Enum] = None) -> None:
+def log_data_statistics(data: np.ndarray, sample_format: str | Enum = None) -> None:
     """
     Log statistical information about the data for debugging.
     
@@ -158,7 +158,7 @@ def log_data_statistics(data: np.ndarray, sample_format: Union[str, Enum] = None
     """
     try:
         if not isinstance(data, np.ndarray):
-            logger.info(f"Data: Not a numpy array")
+            logger.info("Data: Not a numpy array")
             return
         
         # Convert enum to string if needed

@@ -5,11 +5,10 @@ This module handles basic calibration operations and delegates advanced
 master frame management to the specialized MasterFrameManager.
 """
 
-import os
-import logging
 import configparser
-from astropy.io import fits
-from ..paths import get_config_path, default_repo_folder
+import logging
+
+from ..paths import default_repo_folder, get_config_path
 
 logger = logging.getLogger(__name__)
 

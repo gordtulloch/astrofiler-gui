@@ -4,13 +4,12 @@ Custom exceptions for AstroFiler application.
 Provides a hierarchy of exceptions for better error handling and debugging.
 """
 
-from typing import Optional, Any, Dict
 
 
 class AstroFilerError(Exception):
     """Base exception for all AstroFiler errors."""
     
-    def __init__(self, message: str, error_code: Optional[str] = None, **kwargs):
+    def __init__(self, message: str, error_code: str | None = None, **kwargs):
         super().__init__(message)
         self.message = message
         self.error_code = error_code
@@ -24,61 +23,54 @@ class AstroFilerError(Exception):
 
 class DatabaseError(AstroFilerError):
     """Raised when database operations fail."""
-    pass
 
 
 class FileProcessingError(AstroFilerError):
     """Raised when file processing operations fail."""
     
-    def __init__(self, message: str, file_path: Optional[str] = None, **kwargs):
+    def __init__(self, message: str, file_path: str | None = None, **kwargs):
         super().__init__(message, **kwargs)
         self.file_path = file_path
 
 
 class FitsHeaderError(FileProcessingError):
     """Raised when FITS header processing fails."""
-    pass
 
 
 class CalibrationError(AstroFilerError):
     """Raised when calibration operations fail."""
-    pass
 
 
 class RepositoryError(AstroFilerError):
     """Raised when repository operations fail."""
-    pass
 
 
 class TelescopeConnectionError(AstroFilerError):
     """Raised when telescope connection operations fail."""
     
-    def __init__(self, message: str, telescope_name: Optional[str] = None, **kwargs):
+    def __init__(self, message: str, telescope_name: str | None = None, **kwargs):
         super().__init__(message, **kwargs)
         self.telescope_name = telescope_name
 
 
 class CloudSyncError(AstroFilerError):
     """Raised when cloud synchronization operations fail."""
-    pass
 
 
 class ConfigurationError(AstroFilerError):
     """Raised when configuration is invalid or missing."""
-    pass
 
 
 class ValidationError(AstroFilerError):
     """Raised when data validation fails."""
     
-    def __init__(self, message: str, field: Optional[str] = None, **kwargs):
+    def __init__(self, message: str, field: str | None = None, **kwargs):
         super().__init__(message, **kwargs)
         self.field = field
 
 
 class QualityAnalysisError(AstroFilerError):
     """Raised when quality analysis operations fail."""
-    pass
 
 
 # Context managers for better resource handling

@@ -13,20 +13,13 @@ Main Components:
 
 # Import main service classes for convenient access
 try:
-    from .cloud import (
-        _calculate_md5_hash,
-        _get_cloud_file_hashes,
-        sync_files_to_cloud
-    )
+    from .cloud import _calculate_md5_hash, _get_cloud_file_hashes, sync_files_to_cloud
 except ImportError:
     # Cloud service dependencies might not be available
     pass
 
 try:
-    from .telescope import (
-        smart_telescope_manager,
-        TelescopeManager
-    )
+    from .telescope import TelescopeManager, smart_telescope_manager
 except ImportError:
     # Telescope service dependencies might not be available
     pass

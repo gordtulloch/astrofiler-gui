@@ -6,9 +6,10 @@ different astronomical image file formats in an extensible manner.
 """
 
 from abc import ABC, abstractmethod
-from typing import Protocol, Optional, Dict, Any
-from ...types import FilePath
+from typing import Any, Dict, Optional, Protocol
+
 from ...exceptions import FileProcessingError
+from ...types import FilePath
 
 
 class FileFormatHandler(Protocol):
@@ -69,17 +70,14 @@ class BaseFileFormatHandler(ABC):
     @abstractmethod
     def _get_supported_extensions(self) -> list[str]:
         """Return list of supported file extensions."""
-        pass
     
     @abstractmethod
     def get_format_name(self) -> str:
         """Return human-readable format name."""
-        pass
     
     @abstractmethod
     def _process_file_internal(self, file_path: FilePath) -> FilePath:
         """Internal file processing implementation."""
-        pass
     
     def can_handle(self, file_path: FilePath) -> bool:
         """Check if this handler supports the file based on extension."""
@@ -139,8 +137,8 @@ class FileFormatProcessor:
         # Import handlers here to avoid circular imports
         from .handlers.fits_handler import FitsFileHandler
         from .handlers.gzip_handler import GzipFileHandler
-        from .handlers.zip_handler import ZipFileHandler
         from .handlers.xisf_handler import XisfFileHandler
+        from .handlers.zip_handler import ZipFileHandler
         
         self.register_handler(FitsFileHandler())
         self.register_handler(GzipFileHandler())
@@ -172,7 +170,7 @@ class FileFormatProcessor:
                 return True
         return False
     
-    def get_supported_formats(self) -> Dict[str, list[str]]:
+    def get_supported_formats(self) -> dict[str, list[str]]:
         """
         Get dictionary of all supported formats and their extensions.
         
@@ -184,7 +182,7 @@ class FileFormatProcessor:
             formats[handler.get_format_name()] = handler.get_supported_extensions()
         return formats
     
-    def find_handler(self, file_path: FilePath) -> Optional[FileFormatHandler]:
+    def find_handler(self, file_path: FilePath) -> FileFormatHandler | None:
         """
         Find the appropriate handler for a file.
         
@@ -246,7 +244,7 @@ class FileFormatProcessor:
 
 
 # Global instance for convenience
-_global_processor: Optional[FileFormatProcessor] = None
+_global_processor: FileFormatProcessor | None = None
 
 
 def get_file_format_processor() -> FileFormatProcessor:

@@ -54,6 +54,7 @@ def selftest(report: Path) -> int:
     # Import every astrofiler module, as the running app eventually does, so a missing one fails CI.
     import importlib
     import pkgutil
+
     import astrofiler
     bad = []
     for info in pkgutil.walk_packages(astrofiler.__path__, "astrofiler."):

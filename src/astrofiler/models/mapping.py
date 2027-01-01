@@ -5,7 +5,9 @@ This model handles field mappings for standardizing FITS header values.
 """
 
 import peewee as pw
+
 from .base import BaseModel
+
 
 class Mapping(BaseModel):
     """Model for mapping FITS header values to standardized values."""

@@ -4,11 +4,11 @@ XISF file format handler for AstroFiler.
 Converts XISF files to FITS format for processing.
 """
 
-import os
 import logging
-from typing import List
-from ....types import FilePath
+import os
+
 from ....exceptions import FileProcessingError
+from ....types import FilePath
 from .. import BaseFileFormatHandler
 
 logger = logging.getLogger(__name__)
@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 class XisfFileHandler(BaseFileFormatHandler):
     """Handler for XISF format files."""
     
-    def _get_supported_extensions(self) -> List[str]:
+    def _get_supported_extensions(self) -> list[str]:
         """XISF file extensions."""
         return ['.xisf']
     

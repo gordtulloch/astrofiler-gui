@@ -1,9 +1,8 @@
 """Base database model and configuration for AstroFiler."""
 
-import peewee as pw
 import logging
-import os
-from pathlib import Path
+
+import peewee as pw
 
 from ..paths import get_database_path
 

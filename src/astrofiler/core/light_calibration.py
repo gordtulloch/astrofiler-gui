@@ -26,28 +26,32 @@ flat frame. No dark scaling is performed — all darks are taken at the
 same exposure time as the light frames.
 """
 
-import os
-import logging
 import hashlib
-import numpy as np
+import logging
+import os
+from collections.abc import Callable
 from datetime import datetime
-from typing import Optional, Callable, Dict, List, Any
+
+import numpy as np
 from astropy.io import fits
+
 from .. import __version__
-from ..models import fitsFile as FitsFileModel, fitsSession as FitsSessionModel
+from ..models import fitsFile as FitsFileModel
+from ..models import fitsSession as FitsSessionModel
 from ..models.masters import Masters
 from .utils import (
-    normalize_file_path,
     fits_image_data as _fits_image_data,
+)
+from .utils import (
     session_to_calibration_criteria,
 )
 
 logger = logging.getLogger(__name__)
 
-def calibrate_light_frame(light_path: str, dark_master: Optional[str] = None,
-                         flat_master: Optional[str] = None, bias_master: Optional[str] = None,
-                         flat_dark_master: Optional[str] = None,
-                         output_path: Optional[str] = None, progress_callback: Optional[Callable] = None) -> Dict:
+def calibrate_light_frame(light_path: str, dark_master: str | None = None,
+                         flat_master: str | None = None, bias_master: str | None = None,
+                         flat_dark_master: str | None = None,
+                         output_path: str | None = None, progress_callback: Callable | None = None) -> dict:
     """
     Calibrate a single light frame using master calibration frames.
     
@@ -396,12 +400,12 @@ def calibrate_light_frame(light_path: str, dark_master: Optional[str] = None,
         
     except Exception as e:
         logger.error(f"Failed to calibrate light frame: {e}")
-        return {"error": f"Failed to calibrate light frame: {str(e)}"}
+        return {"error": f"Failed to calibrate light frame: {e!s}"}
 
 
 
-def calibrate_session_lights(session_id: str, progress_callback: Optional[Callable] = None, 
-                            force_recalibrate: bool = False) -> Dict:
+def calibrate_session_lights(session_id: str, progress_callback: Callable | None = None, 
+                            force_recalibrate: bool = False) -> dict:
     """
     Calibrate all light frames in a session using available master frames.
     
@@ -518,10 +522,10 @@ def calibrate_session_lights(session_id: str, progress_callback: Optional[Callab
         }
         
     except Exception as e:
-        return {"error": f"Failed to calibrate session lights: {str(e)}"}
+        return {"error": f"Failed to calibrate session lights: {e!s}"}
 
 
-def get_session_master_frames(session_id: str) -> Dict[str, Optional[str]]:
+def get_session_master_frames(session_id: str) -> dict[str, str | None]:
     """
     Get the paths to master calibration frames for a session.
     
@@ -595,9 +599,9 @@ def get_session_master_frames(session_id: str) -> Dict[str, Optional[str]]:
     return masters
 
 
-def _update_calibrated_frame_header(header, calibration_steps: List[str], bias_master: Optional[str],
-                                   dark_master: Optional[str], flat_master: Optional[str],
-                                   flat_dark_master: Optional[str],
+def _update_calibrated_frame_header(header, calibration_steps: list[str], bias_master: str | None,
+                                   dark_master: str | None, flat_master: str | None,
+                                   flat_dark_master: str | None,
                                    calibrated_data: np.ndarray, light_path: str) -> None:
     """
     Update FITS header of calibrated light frame with comprehensive metadata.
@@ -725,7 +729,7 @@ def _update_calibrated_frame_header(header, calibration_steps: List[str], bias_m
     header['PROCSTAT'] = ('COMPLETE', 'Processing status')
 
 
-def find_light_sessions_for_calibration() -> List[str]:
+def find_light_sessions_for_calibration() -> list[str]:
     """
     Find all light frame sessions that could benefit from calibration.
     
@@ -746,7 +750,7 @@ def find_light_sessions_for_calibration() -> List[str]:
         return []
 
 
-def get_calibration_statistics() -> Dict:
+def get_calibration_statistics() -> dict:
     """
     Get statistics about light frame calibration status.
     

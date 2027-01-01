@@ -14,8 +14,6 @@ import argparse
 import logging
 import os
 import sys
-from typing import List
-
 
 # Configure Python path for new package structure - must be before any astrofiler imports
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -44,7 +42,7 @@ def setup_logging(verbose: bool = False) -> logging.Logger:
     return logging.getLogger(__name__)
 
 
-def _iter_inputs(path_or_file: str, glob_pattern: str) -> List[str]:
+def _iter_inputs(path_or_file: str, glob_pattern: str) -> list[str]:
     if os.path.isdir(path_or_file):
         import glob
 
@@ -92,8 +90,12 @@ def main() -> int:
 
     logger = setup_logging(args.verbose)
 
-    from astrofiler.core.photometry import PhotometryOptions, run_aperture_photometry, write_photometry_csv
     from astrofiler.core.file_processing import FileProcessor
+    from astrofiler.core.photometry import (
+        PhotometryOptions,
+        run_aperture_photometry,
+        write_photometry_csv,
+    )
 
     source_snr = float(args.source_snr) if args.source_snr is not None else float(args.threshold)
 

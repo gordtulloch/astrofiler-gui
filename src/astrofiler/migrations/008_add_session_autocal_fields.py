@@ -14,6 +14,7 @@ for sessions in the auto-calibration system:
 
 import peewee as pw
 
+
 def migrate(migrator, database, fake=False, **kwargs):
     """
     Add auto-calibration tracking fields to fitsSession table

@@ -44,12 +44,11 @@ Examples:
     python Download.py -t SeeStar --dry-run -v
 """
 
-import sys
-import os
 import argparse
-import logging
 import configparser
-from pathlib import Path
+import logging
+import os
+import sys
 
 # Configure Python path for new package structure - must be before any astrofiler imports
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -62,16 +61,19 @@ sys.path.insert(0, src_path)
 from astrofiler.credentials import ITELESCOPE_PASSWORD, get_ini_secret
 from astrofiler.paths import DEFAULT_CONFIG_PATH, get_log_path
 
+
 def ensure_astrofiler_imports():
     """Ensure astrofiler package can be imported correctly from src directory"""
     global src_path
     if src_path not in sys.path:
         sys.path.insert(0, src_path)
 
-from astrofiler.services.telescope import SmartTelescopeManager
+from astropy.io import fits as astropy_fits
+
 from astrofiler.core import fitsProcessing
 from astrofiler.models import Mapping as MappingModel
-from astropy.io import fits as astropy_fits
+from astrofiler.services.telescope import SmartTelescopeManager
+
 
 def apply_mappings_to_fits(file_path):
     """

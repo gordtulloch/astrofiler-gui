@@ -5,11 +5,12 @@ This module handles file organization, repository structure management,
 and file movement operations.
 """
 
+import configparser
+import logging
 import os
 import shutil
-import logging
-import configparser
-from ..paths import get_config_path, default_repo_folder, default_source_folder
+
+from ..paths import default_repo_folder, default_source_folder, get_config_path
 
 logger = logging.getLogger(__name__)
 
@@ -84,14 +85,14 @@ class RepositoryManager:
             telescope, instrument = fitsFile.normalize_seestar_metadata(telescope, instrument, focallen)
 
             # Sanitize names for filesystem and enforce underscores for telescope/instrument folders
+            import re
+
             from .utils import (
-                sanitize_filesystem_name,
                 is_dark_image_type,
                 is_flat_dark_image_type,
                 is_flat_image_type,
+                sanitize_filesystem_name,
             )
-            
-            import re
             # Preserve spaces in object names (like "M 42"), only strip illegal characters
             object_safe = re.sub(r'[\\/*?:"<>|]', '', object_name).strip() if object_name else 'Unknown'
             

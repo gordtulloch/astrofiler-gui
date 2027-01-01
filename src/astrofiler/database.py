@@ -5,19 +5,28 @@ This module provides database setup, migration management, and database utilitie
 integrated with the modern package structure.
 """
 
-import peewee as pw
 import logging
 import os
 from pathlib import Path
-from typing import Dict, List, Optional, Any
+from typing import Any
+
+import peewee as pw
 from peewee_migrate import Router
 
-# Import types for better type safety
-from .types import DatabaseConfig
 from .exceptions import DatabaseError
 
 # Import models from the models package within astrofiler
-from .models import BaseModel, db, fitsFile, fitsSession, Mapping, Masters, VariableStars
+from .models import (
+    BaseModel,
+    Mapping,
+    Masters,
+    VariableStars,
+    db,
+    fitsFile,
+    fitsSession,
+)
+
+# Import types for better type safety
 
 # Add a logger
 logger = logging.getLogger(__name__)
@@ -79,6 +88,7 @@ class DatabaseManager:
             DatabaseError: If database setup fails critically
         """
         import time
+
         import peewee as pw
         
         max_retries = 5
@@ -166,7 +176,7 @@ class DatabaseManager:
                 # Provide more helpful error messages
                 if "no such table" in error_msg.lower():
                     raise DatabaseError(
-                        f"Database tables not found. Please run migrations: python migrate.py"
+                        "Database tables not found. Please run migrations: python migrate.py"
                     ) from e
                 elif "Model" in error_msg and "not found" in error_msg:
                     raise DatabaseError(
@@ -176,10 +186,10 @@ class DatabaseManager:
                     ) from e
                 elif "unable to open database file" in error_msg.lower():
                     raise DatabaseError(
-                        f"Cannot open database file. Check that:\n"
-                        f"  1. The database path is correct in astrofiler.ini\n"
-                        f"  2. You have read/write permissions\n"
-                        f"  3. The directory exists"
+                        "Cannot open database file. Check that:\n"
+                        "  1. The database path is correct in astrofiler.ini\n"
+                        "  2. You have read/write permissions\n"
+                        "  3. The directory exists"
                     ) from e
                 else:
                     raise DatabaseError(f"Failed to setup database: {error_msg}") from e
@@ -257,7 +267,7 @@ class DatabaseManager:
                 pass
             raise DatabaseError(f"Failed to run migrations: {e}") from e
 
-    def _resolve_db_file_path(self) -> Optional[Path]:
+    def _resolve_db_file_path(self) -> Path | None:
         """Return the on-disk SQLite file path if applicable."""
         db_name = getattr(self.db, "database", None)
         if not db_name or db_name == ":memory:":
@@ -269,10 +279,10 @@ class DatabaseManager:
             # If resolve fails (e.g. odd drive mapping), fall back to absolute
             return db_path.absolute()
 
-    def backup_database(self, backup_dir: Optional[str] = None) -> Optional[Path]:
+    def backup_database(self, backup_dir: str | None = None) -> Path | None:
         """Create a timestamped copy of the SQLite DB file (and WAL/SHM if present)."""
-        import shutil
         import datetime
+        import shutil
 
         db_path = self._resolve_db_file_path()
         if db_path is None:
@@ -295,7 +305,7 @@ class DatabaseManager:
 
         return backup_path
 
-    def reset_migration_history(self, *, backup: bool = True, backup_dir: Optional[str] = None) -> bool:
+    def reset_migration_history(self, *, backup: bool = True, backup_dir: str | None = None) -> bool:
         """Drop peewee-migrate's history table so migrations can be re-evaluated.
 
         Note: If your schema already contains tables/columns that migrations create,
@@ -327,7 +337,7 @@ class DatabaseManager:
                 pass
             raise DatabaseError(f"Failed to reset migration history: {e}") from e
 
-    def reset_database_file(self, *, backup: bool = True, backup_dir: Optional[str] = None) -> bool:
+    def reset_database_file(self, *, backup: bool = True, backup_dir: str | None = None) -> bool:
         """Delete the SQLite DB file (and WAL/SHM) so the app starts fresh."""
         try:
             if not self.db.is_closed():
@@ -353,7 +363,7 @@ class DatabaseManager:
             self.logger.error(f"Error resetting database file: {e}")
             raise DatabaseError(f"Failed to reset database file: {e}") from e
     
-    def get_migration_status(self) -> Optional[Dict[str, Any]]:
+    def get_migration_status(self) -> dict[str, Any] | None:
         """
         Get the current migration status.
         
@@ -368,8 +378,8 @@ class DatabaseManager:
             self.db.connect()
             
             # Get migration history
-            done_migrations: List[str] = []
-            pending_migrations: List[str] = []
+            done_migrations: list[str] = []
+            pending_migrations: list[str] = []
             
             try:
                 # Check if migration history table exists
@@ -445,7 +455,7 @@ class DatabaseManager:
             return False
 
 # Default database manager instance
-_default_db_manager: Optional[DatabaseManager] = None
+_default_db_manager: DatabaseManager | None = None
 
 def get_db_manager() -> DatabaseManager:
     """Get the default database manager instance (singleton pattern)."""
@@ -467,32 +477,32 @@ def run_migrations() -> bool:
     """Run all pending migrations."""
     return get_db_manager().run_migrations()
 
-def get_migration_status() -> Optional[Dict[str, Any]]:
+def get_migration_status() -> dict[str, Any] | None:
     """Get the current migration status."""
     return get_db_manager().get_migration_status()
 
-def reset_migration_history(*, backup: bool = True, backup_dir: Optional[str] = None) -> bool:
+def reset_migration_history(*, backup: bool = True, backup_dir: str | None = None) -> bool:
     """Drop the migratehistory table so migrations can be re-evaluated."""
     return get_db_manager().reset_migration_history(backup=backup, backup_dir=backup_dir)
 
-def reset_database_file(*, backup: bool = True, backup_dir: Optional[str] = None) -> bool:
+def reset_database_file(*, backup: bool = True, backup_dir: str | None = None) -> bool:
     """Delete the SQLite database file (and WAL/SHM) for a clean start."""
     return get_db_manager().reset_database_file(backup=backup, backup_dir=backup_dir)
 
 # Export commonly used items
 __all__ = [
-    'DatabaseManager',
-    'get_db_manager',
-    'setup_database',
-    'create_migration',
-    'run_migrations', 
-    'get_migration_status',
-    'reset_migration_history',
-    'reset_database_file',
-    'db',
     'BaseModel',
+    'DatabaseManager',
+    'Mapping',
+    'Masters',
+    'create_migration',
+    'db',
     'fitsFile',
     'fitsSession',
-    'Mapping',
-    'Masters'
+    'get_db_manager',
+    'get_migration_status',
+    'reset_database_file',
+    'reset_migration_history',
+    'run_migrations',
+    'setup_database'
 ]

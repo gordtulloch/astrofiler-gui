@@ -5,7 +5,6 @@ for better Linux desktop integration.
 """
 
 import sys
-import os
 from pathlib import Path
 
 try:

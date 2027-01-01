@@ -44,17 +44,17 @@ Version: 1.0
 Date: October 2025
 """
 
-import sys
-import os
 import argparse
 import logging
+import os
+import sys
 import time
-from pathlib import Path
 
 # Add the parent directory to the Python path so we can import astrofiler modules
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import setup_path  # Configure Python path for new package structure
+import setup_path  # noqa: F401 - puts src/ on the import path
 from astrofiler.paths import DEFAULT_CONFIG_PATH, get_log_path
+
 
 def setup_logging(verbose=False, quiet=False, log_file=None):
     """Setup logging configuration"""
@@ -271,7 +271,7 @@ def main():
         scan_subdirectories = not args.no_subdirs
         verify_headers = not args.no_header_verify
         
-        logger.info(f"Registration options:")
+        logger.info("Registration options:")
         logger.info(f"  - Scan subdirectories: {scan_subdirectories}")
         logger.info(f"  - Verify FITS headers: {verify_headers}")
         logger.info(f"  - Dry run: {args.dry_run}")

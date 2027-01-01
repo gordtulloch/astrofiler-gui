@@ -5,7 +5,9 @@ This model represents imaging sessions grouped by common characteristics.
 """
 
 import peewee as pw
+
 from .base import BaseModel
+
 
 class fitsSession(BaseModel):
     """Model representing an imaging session with common characteristics."""

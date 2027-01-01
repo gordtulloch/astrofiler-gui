@@ -82,8 +82,8 @@ def _find_logo() -> str:
 
 def _create_splash_pixmap(logo_path: str, version: str):
     """Create a pixmap with logo + static splash text baked in."""
-    from PySide6.QtGui import QPixmap, QPainter, QColor, QPen
-    from PySide6.QtCore import Qt, QRect, QRectF
+    from PySide6.QtCore import QRect, QRectF, Qt
+    from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
 
     logo = QPixmap(logo_path) if os.path.exists(logo_path) else QPixmap()
 
@@ -140,9 +140,9 @@ def _create_splash_pixmap(logo_path: str, version: str):
 
 def _show_splash(app):
     """Show splash screen early and return (splash, update_fn)."""
-    from PySide6.QtWidgets import QSplashScreen
-    from PySide6.QtGui import QColor
     from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QSplashScreen
 
     pixmap = _create_splash_pixmap(_find_logo(), _read_version())
     splash = QSplashScreen(pixmap)
@@ -172,8 +172,9 @@ def main() -> int:
     _configure_logging()
 
     try:
-        from PySide6.QtWidgets import QApplication
         from PySide6.QtCore import QCoreApplication
+        from PySide6.QtWidgets import QApplication
+
         from astrofiler.exceptions import DatabaseError
 
         app = QApplication(sys.argv)

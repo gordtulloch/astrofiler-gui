@@ -6,9 +6,10 @@ from datetime import datetime as dt
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QProgressDialog, QMessageBox, QWidget
+from PySide6.QtWidgets import QMessageBox, QProgressDialog, QWidget
 
-from astrofiler.models import fitsFile as FitsFileModel, fitsSession as FitsSessionModel
+from astrofiler.models import fitsFile as FitsFileModel
+from astrofiler.models import fitsSession as FitsSessionModel
 
 from .checkout_files import get_decompressed_dest_path, materialize_file
 from .checkout_options_dialog import prompt_checkout_options
@@ -263,8 +264,8 @@ def checkout_single_session(parent: QWidget, item) -> None:
         )
 
     except Exception as e:
-        QMessageBox.critical(parent, "Checkout Failed", f"Failed to create symbolic links: {str(e)}")
-        logger.error(f"Error in checkout_session: {str(e)}")
+        QMessageBox.critical(parent, "Checkout Failed", f"Failed to create symbolic links: {e!s}")
+        logger.error(f"Error in checkout_session: {e!s}")
 
 
 def checkout_multiple_sessions(parent: QWidget, session_items) -> None:
@@ -453,7 +454,7 @@ def checkout_multiple_sessions(parent: QWidget, session_items) -> None:
 
                 error_msg = (
                     f"{object_name if 'object_name' in locals() else 'Unknown'} - "
-                    f"{session_date if 'session_date' in locals() else 'Unknown'}: {str(e)}"
+                    f"{session_date if 'session_date' in locals() else 'Unknown'}: {e!s}"
                 )
                 failed_sessions.append(error_msg)
                 logger.error(f"Error processing session: {error_msg}")
@@ -486,5 +487,5 @@ def checkout_multiple_sessions(parent: QWidget, session_items) -> None:
             _show_checkout_failed(parent, message=message)
 
     except Exception as e:
-        QMessageBox.critical(parent, "Checkout Failed", f"Failed to checkout multiple sessions: {str(e)}")
-        logger.error(f"Error in checkout_multiple_sessions: {str(e)}")
+        QMessageBox.critical(parent, "Checkout Failed", f"Failed to checkout multiple sessions: {e!s}")
+        logger.error(f"Error in checkout_multiple_sessions: {e!s}")

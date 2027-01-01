@@ -23,18 +23,18 @@ Set 'compress_fits=true' in astrofiler.ini to enable automatic compression
 for new files during download and repository loading.
 """
 
-import os
-import gzip
-import lzma
 import bz2
-import shutil
-import logging
 import configparser
-import tempfile
-from pathlib import Path
-from typing import Optional, Tuple
-from astropy.io import fits
+import gzip
 import hashlib
+import logging
+import lzma
+import os
+import shutil
+import tempfile
+
+from astropy.io import fits
+
 from ..paths import DEFAULT_CONFIG_PATH
 
 # Import config for temp folder
@@ -175,9 +175,7 @@ class FitsCompressor:
             Path to the original uncompressed file
         """
         # Remove compression extensions
-        if compressed_path.lower().endswith('.gz'):
-            return compressed_path[:-3]
-        elif compressed_path.lower().endswith('.xz'):
+        if compressed_path.lower().endswith('.gz') or compressed_path.lower().endswith('.xz'):
             return compressed_path[:-3]
         elif compressed_path.lower().endswith('.bz2'):
             return compressed_path[:-4]
@@ -203,7 +201,7 @@ class FitsCompressor:
         return sha256_hash.hexdigest()
     
     def compress_fits_file(self, input_path: str, replace_original: bool = True, 
-                          algorithm: str = None) -> Optional[str]:
+                          algorithm: str = None) -> str | None:
         """
         Compress a FITS file using advanced lossless compression.
         
@@ -251,7 +249,7 @@ class FitsCompressor:
             return None
     
     def _compress_with_algorithm(self, input_path: str, replace_original: bool, 
-                                algorithm: str) -> Optional[str]:
+                                algorithm: str) -> str | None:
         """
         Compress with a specific algorithm.
         
@@ -324,8 +322,8 @@ class FitsCompressor:
             logger.error(f"Error compressing with {algorithm}: {input_path} - {e}")
             return None
     
-    def decompress_fits_file(self, compressed_path: str, output_path: Optional[str] = None, 
-                           replace_compressed: bool = False) -> Optional[str]:
+    def decompress_fits_file(self, compressed_path: str, output_path: str | None = None, 
+                           replace_compressed: bool = False) -> str | None:
         """
         Decompress a compressed FITS file (supports multiple algorithms).
         
@@ -498,7 +496,7 @@ class FitsCompressor:
             except OSError:
                 pass
     
-    def _select_optimal_compression(self, fits_path: str) -> Optional[str]:
+    def _select_optimal_compression(self, fits_path: str) -> str | None:
         """
         Select optimal compression algorithm based on FITS data type.
         
@@ -566,7 +564,7 @@ class FitsCompressor:
             return 'GZIP_2'
         return requested_type
 
-    def _compress_fits_internal(self, input_path: str, replace_original: bool, algorithm: str) -> Optional[str]:
+    def _compress_fits_internal(self, input_path: str, replace_original: bool, algorithm: str) -> str | None:
         """
         Compress FITS file using internal FITS compression (tile compression).
         
@@ -595,7 +593,7 @@ class FitsCompressor:
 
             original_size = os.path.getsize(input_path)
             
-            def _find_first_image_hdu_index(hdul: fits.HDUList) -> Optional[int]:
+            def _find_first_image_hdu_index(hdul: fits.HDUList) -> int | None:
                 for idx, hdu in enumerate(hdul):
                     try:
                         if getattr(hdu, 'data', None) is not None:
@@ -863,7 +861,7 @@ class FitsCompressor:
         
         return True
     
-    def process_file_for_compression(self, file_path: str) -> Optional[str]:
+    def process_file_for_compression(self, file_path: str) -> str | None:
         """
         Process a file for compression if appropriate.
         
@@ -913,7 +911,7 @@ def get_fits_compressor(config_path: str = DEFAULT_CONFIG_PATH) -> FitsCompresso
     return _compressor_instance
 
 
-def compress_fits_file(file_path: str) -> Optional[str]:
+def compress_fits_file(file_path: str) -> str | None:
     """
     Convenience function to compress a FITS file.
     

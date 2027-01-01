@@ -46,11 +46,11 @@ Examples:
 Note: For synchronizing the database with existing repository files, use SyncRepo.py instead.
 """
 
-import sys
-import os
 import argparse
-import logging
 import configparser
+import logging
+import os
+import sys
 from datetime import datetime
 
 # Configure Python path for new package structure - must be before any astrofiler imports
@@ -61,7 +61,13 @@ src_path = os.path.join(project_root, 'src')
 if src_path in sys.path:
     sys.path.remove(src_path)
 sys.path.insert(0, src_path)
-from astrofiler.paths import DEFAULT_CONFIG_PATH, get_log_path, default_repo_folder, default_source_folder
+from astrofiler.paths import (
+    DEFAULT_CONFIG_PATH,
+    default_repo_folder,
+    default_source_folder,
+    get_log_path,
+)
+
 
 def ensure_astrofiler_imports():
     """Ensure astrofiler package can be imported correctly from src directory"""
@@ -69,10 +75,12 @@ def ensure_astrofiler_imports():
     if src_path not in sys.path:
         sys.path.insert(0, src_path)
 
+from astropy.io import fits as astropy_fits
+
 from astrofiler.core import fitsProcessing
 from astrofiler.database import setup_database
 from astrofiler.models import Mapping as MappingModel
-from astropy.io import fits as astropy_fits
+
 
 def apply_mappings_to_fits(file_path):
     """
@@ -383,11 +391,11 @@ Note:
                 logger.warning(f"Could not remove Masters folder {masters_source_dir}: {e}")
 
         # Report results
-        logger.info(f"=== Processing Complete ===")
+        logger.info("=== Processing Complete ===")
         logger.info(f"Files processed: {len(registered_files)}")
         if duplicate_count > 0:
             logger.info(f"Duplicate files skipped: {duplicate_count}")
-        logger.info(f"Mode: Move and register new images")
+        logger.info("Mode: Move and register new images")
         
         # Clean up temporary mappings
         if temp_mapping_ids:

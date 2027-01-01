@@ -4,12 +4,11 @@ Configuration management for AstroFiler application.
 Provides environment-aware configuration with validation and type safety.
 """
 
-import os
 import configparser
-from pathlib import Path
-from typing import Optional, Dict, Any, List
+import os
 from dataclasses import dataclass, field
 from enum import Enum
+from pathlib import Path
 
 from .exceptions import ConfigurationError
 from .paths import get_config_path
@@ -38,8 +37,8 @@ class DatabaseConfig:
     host: str = "localhost"
     port: int = 5432
     database: str = "astrofiler.db"
-    user: Optional[str] = None
-    password: Optional[str] = None
+    user: str | None = None
+    password: str | None = None
     
     def get_connection_string(self) -> str:
         """Get database connection string."""
@@ -62,7 +61,7 @@ class RepositoryConfig:
     incoming_path: str = ""
     backup_enabled: bool = True
     max_file_size_mb: int = 1000
-    supported_extensions: List[str] = field(default_factory=lambda: [".fits", ".fit", ".fts", ".xisf"])
+    supported_extensions: list[str] = field(default_factory=lambda: [".fits", ".fit", ".fts", ".xisf"])
     
     def __post_init__(self):
         """Validate repository paths."""
@@ -79,7 +78,7 @@ class RepositoryConfig:
 class UIConfig:
     """UI configuration settings."""
     theme: str = "auto"  # "light", "dark", "auto"
-    window_geometry: Optional[str] = None
+    window_geometry: str | None = None
     recent_files_count: int = 10
     auto_refresh_interval: int = 30  # seconds
     thumbnail_size: int = 150
@@ -89,7 +88,7 @@ class UIConfig:
 class ProcessingConfig:
     """Processing configuration settings."""
     max_threads: int = 4
-    temp_directory: Optional[str] = None
+    temp_directory: str | None = None
     keep_temp_files: bool = False
     quality_analysis_enabled: bool = True
     auto_calibration_enabled: bool = False
@@ -101,7 +100,7 @@ class CloudConfig:
     enabled: bool = False
     provider: str = "gcs"  # "gcs", "s3", "azure"
     bucket_name: str = ""
-    credentials_path: Optional[str] = None
+    credentials_path: str | None = None
     sync_interval: int = 3600  # seconds
 
 
@@ -130,10 +129,10 @@ class AstroFilerConfig:
 class ConfigManager:
     """Configuration manager with environment support."""
     
-    def __init__(self, config_file: Optional[str] = None, env_prefix: str = "ASTROFILER"):
+    def __init__(self, config_file: str | None = None, env_prefix: str = "ASTROFILER"):
         self.config_file = config_file or self._find_config_file()
         self.env_prefix = env_prefix
-        self._config: Optional[AstroFilerConfig] = None
+        self._config: AstroFilerConfig | None = None
     
     def _find_config_file(self) -> str:
         """Find configuration file in standard locations."""

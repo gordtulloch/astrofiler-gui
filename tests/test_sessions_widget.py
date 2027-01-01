@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SESSIONS_WIDGET_PATH = REPO_ROOT / "src" / "astrofiler" / "ui" / "sessions_widget.py"
 _STUBBED_PACKAGES = ("astrofiler", "PySide6")
@@ -134,7 +133,6 @@ def test_build_resources_status_flatdark_uses_master_manager_without_name_error(
             self.calls += 1
             assert session_data == {"key": "value"}
             assert cal_type == "flatdark"
-            return None
 
     master_manager = _MasterManager()
     module = _load_sessions_widget_module(master_manager)

@@ -5,7 +5,6 @@ import logging
 import os
 import shutil
 import sys
-from typing import Optional
 
 logger = logging.getLogger(__name__)
 

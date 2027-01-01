@@ -39,20 +39,20 @@ Example:
     python CloudSync.py -a
 """
 
-import sys
-import os
 import argparse
-import logging
 import configparser
+import itertools
+import logging
+import os
+import sys
 import threading
 import time
-import itertools
-from datetime import datetime
 
 # Add the parent directory to the path to import astrofiler modules
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import setup_path  # Configure Python path for new package structure
+import setup_path  # noqa: F401 - puts src/ on the import path
 from astrofiler.paths import DEFAULT_CONFIG_PATH, get_config_path, get_log_path
+
 
 def setup_logging(verbose=False):
     """Setup logging configuration"""
@@ -127,8 +127,9 @@ def validate_bucket_access(cloud_config):
 
 def perform_analysis(cloud_config):
     """Perform cloud storage analysis"""
+    from astrofiler.database import setup_database
+    from astrofiler.models import fitsFile
     from astrofiler.ui.cloud_sync_dialog import list_gcs_bucket_files
-    from astrofiler.database import setup_database; from astrofiler.models import fitsFile
     
     logging.info("Starting cloud storage analysis...")
     
@@ -189,32 +190,32 @@ def perform_analysis(cloud_config):
     
     # Report analysis
     print(f"\n{'='*60}")
-    print(f"CLOUD SYNC ANALYSIS REPORT")
+    print("CLOUD SYNC ANALYSIS REPORT")
     print(f"{'='*60}")
-    print(f"Configuration:")
+    print("Configuration:")
     print(f"  Bucket URL: {cloud_config['bucket_url']}")
     print(f"  Sync Profile: {cloud_config['sync_profile']}")
     print(f"  Auth File: {cloud_config['auth_file_path']}")
-    print(f"\nCloud Storage:")
+    print("\nCloud Storage:")
     print(f"  Files in bucket: {len(cloud_files)}")
     print(f"  Total size: {sum(f.get('size', 0) for f in cloud_files):,} bytes")
-    print(f"\nLocal Database:")
+    print("\nLocal Database:")
     print(f"  Total FITS files: {total_db_files}")
     print(f"  Files with cloud URLs: {files_with_cloud_url}")
     print(f"  Files without cloud URLs: {files_without_cloud_url}")
-    print(f"\nSync Status:")
+    print("\nSync Status:")
     if cloud_config['sync_profile'] == 'backup':
         print(f"  Backup Sync: {files_without_cloud_url} files ready to upload")
     elif cloud_config['sync_profile'] == 'complete':
         print(f"  Complete Sync: {files_without_cloud_url} files ready to upload")
-        print(f"  Complete Sync: Analysis of missing local files requires sync operation")
+        print("  Complete Sync: Analysis of missing local files requires sync operation")
     print(f"{'='*60}")
 
 def perform_sync(cloud_config, sync_profile, auto_confirm=False):
     """Perform the actual sync operation"""
-    from astrofiler.ui.cloud_sync_dialog import CloudSyncDialog
-    from astrofiler.database import setup_database
     import configparser
+
+    from astrofiler.database import setup_database
     
     logging.info(f"Starting {sync_profile} sync...")
     
@@ -284,8 +285,8 @@ def perform_sync(cloud_config, sync_profile, auto_confirm=False):
 
 def perform_backup_sync_cli(cloud_config, repo_path):
     """Perform backup sync from command line"""
-    from astrofiler.ui.cloud_sync_dialog import upload_file_to_backup
     from astrofiler.models import fitsFile
+    from astrofiler.ui.cloud_sync_dialog import upload_file_to_backup
     
     # Get bucket info
     bucket_url = cloud_config['bucket_url']
@@ -343,8 +344,10 @@ def perform_backup_sync_cli(cloud_config, repo_path):
                 if fits_file.fitsFileSoftDelete:
                     try:
                         # Verify file exists in cloud before deleting
-                        from astrofiler.ui.cloud_sync_dialog import check_file_exists_in_gcs
                         from astrofiler.services.cloud import _get_gcs_client
+                        from astrofiler.ui.cloud_sync_dialog import (
+                            check_file_exists_in_gcs,
+                        )
                         
                         client = _get_gcs_client(auth_info)
                         gcs_object_name = relative_path.replace('\\', '/')
@@ -352,20 +355,20 @@ def perform_backup_sync_cli(cloud_config, repo_path):
                         if check_file_exists_in_gcs(client, bucket_name, gcs_object_name):
                             # File verified in cloud, safe to delete locally
                             os.remove(full_path)
-                            print(f"    → Uploaded and deleted soft-deleted file after cloud verification")
+                            print("    → Uploaded and deleted soft-deleted file after cloud verification")
                         else:
                             logging.error(f"SAFETY CHECK FAILED: File not found in cloud, keeping local copy: {relative_path}")
-                            print(f"    → Uploaded (cloud verification failed, keeping local copy)")
+                            print("    → Uploaded (cloud verification failed, keeping local copy)")
                     except OSError as e:
                         logging.warning(f"Failed to delete soft-deleted file {relative_path}: {e}")
-                        print(f"    → Uploaded (failed to delete local copy)")
+                        print("    → Uploaded (failed to delete local copy)")
                     except Exception as e:
                         logging.error(f"Cloud verification failed for {relative_path}, keeping local copy: {e}")
-                        print(f"    → Uploaded (cloud verification failed, keeping local copy)")
+                        print("    → Uploaded (cloud verification failed, keeping local copy)")
                 elif "uploaded" in message.lower():
-                    print(f"    → Uploaded")
+                    print("    → Uploaded")
                 else:
-                    print(f"    → Already exists")
+                    print("    → Already exists")
             else:
                 logging.error(f"Failed to upload {relative_path}: {message}")
                 error_count += 1
@@ -374,7 +377,7 @@ def perform_backup_sync_cli(cloud_config, repo_path):
             logging.error(f"Error processing {fits_file.fitsFileName}: {e}")
             error_count += 1
     
-    print(f"\nBackup sync completed:")
+    print("\nBackup sync completed:")
     print(f"  Files processed: {len(fits_files)}")
     print(f"  Files uploaded: {uploaded_count}")
     print(f"  Database records updated: {updated_count}")
@@ -382,8 +385,8 @@ def perform_backup_sync_cli(cloud_config, repo_path):
 
 def perform_ondemand_sync_cli(cloud_config, repo_path):
     """Perform on-demand sync from command line - upload and delete soft-deleted files"""
-    from astrofiler.ui.cloud_sync_dialog import upload_file_to_backup
     from astrofiler.models import fitsFile
+    from astrofiler.ui.cloud_sync_dialog import upload_file_to_backup
     
     # Get bucket info
     bucket_url = cloud_config['bucket_url']
@@ -444,8 +447,8 @@ def perform_ondemand_sync_cli(cloud_config, repo_path):
                 
                 # Verify cloud backup before deleting local file
                 try:
-                    from astrofiler.ui.cloud_sync_dialog import check_file_exists_in_gcs
                     from astrofiler.services.cloud import _get_gcs_client
+                    from astrofiler.ui.cloud_sync_dialog import check_file_exists_in_gcs
                     
                     client = _get_gcs_client(auth_info)
                     gcs_object_name = relative_path.replace('\\', '/')
@@ -454,16 +457,16 @@ def perform_ondemand_sync_cli(cloud_config, repo_path):
                         # File verified in cloud, safe to delete locally
                         os.remove(full_path)
                         deleted_count += 1
-                        print(f"    → Uploaded and deleted after cloud verification")
+                        print("    → Uploaded and deleted after cloud verification")
                     else:
                         logging.error(f"SAFETY CHECK FAILED: File not found in cloud, keeping local copy: {relative_path}")
-                        print(f"    → Uploaded (cloud verification failed, keeping local copy)")
+                        print("    → Uploaded (cloud verification failed, keeping local copy)")
                 except OSError as e:
                     logging.warning(f"Failed to delete soft-deleted file {relative_path}: {e}")
-                    print(f"    → Uploaded (failed to delete local copy)")
+                    print("    → Uploaded (failed to delete local copy)")
                 except Exception as e:
                     logging.error(f"Cloud verification failed for {relative_path}, keeping local copy: {e}")
-                    print(f"    → Uploaded (cloud verification failed, keeping local copy)")
+                    print("    → Uploaded (cloud verification failed, keeping local copy)")
             else:
                 logging.error(f"Failed to upload {relative_path}: {message}")
                 error_count += 1
@@ -472,7 +475,7 @@ def perform_ondemand_sync_cli(cloud_config, repo_path):
             logging.error(f"Error processing {fits_file.fitsFileName}: {e}")
             error_count += 1
     
-    print(f"\nOn-demand sync completed:")
+    print("\nOn-demand sync completed:")
     print(f"  Soft-deleted files processed: {len(soft_deleted_files)}")
     print(f"  Files uploaded: {uploaded_count}")
     print(f"  Local files deleted: {deleted_count}")
@@ -481,8 +484,8 @@ def perform_ondemand_sync_cli(cloud_config, repo_path):
 
 def perform_upload_without_deletion_cli(cloud_config, repo_path):
     """Perform upload without deletion for complete sync - keep files in both places"""
-    from astrofiler.ui.cloud_sync_dialog import upload_file_to_backup
     from astrofiler.models import fitsFile
+    from astrofiler.ui.cloud_sync_dialog import upload_file_to_backup
     
     # Get bucket info
     bucket_url = cloud_config['bucket_url']
@@ -538,9 +541,9 @@ def perform_upload_without_deletion_cli(cloud_config, repo_path):
                 
                 # Complete Sync: NO deletion - keep files in both places
                 if "uploaded" in message.lower():
-                    print(f"    → Uploaded (keeping local copy)")
+                    print("    → Uploaded (keeping local copy)")
                 else:
-                    print(f"    → Already exists")
+                    print("    → Already exists")
             else:
                 logging.error(f"Failed to upload {relative_path}: {message}")
                 error_count += 1
@@ -549,7 +552,7 @@ def perform_upload_without_deletion_cli(cloud_config, repo_path):
             logging.error(f"Error processing {fits_file.fitsFileName}: {e}")
             error_count += 1
     
-    print(f"\nUpload phase completed:")
+    print("\nUpload phase completed:")
     print(f"  Files processed: {len(fits_files)}")
     print(f"  Files uploaded: {uploaded_count}")
     print(f"  Database records updated: {updated_count}")
@@ -557,10 +560,14 @@ def perform_upload_without_deletion_cli(cloud_config, repo_path):
 
 def perform_complete_sync_cli(cloud_config, repo_path):
     """Perform complete sync from command line"""
-    from astrofiler.ui.cloud_sync_dialog import list_gcs_bucket_files, download_file_from_gcs, upload_file_to_backup
-    from astrofiler.models import fitsFile
-    from astrofiler.core import fitsProcessing
     import configparser
+
+    from astrofiler.core import fitsProcessing
+    from astrofiler.models import fitsFile
+    from astrofiler.ui.cloud_sync_dialog import (
+        download_file_from_gcs,
+        list_gcs_bucket_files,
+    )
     
     # Read configuration file
     config = configparser.ConfigParser()
@@ -625,7 +632,7 @@ def perform_complete_sync_cli(cloud_config, repo_path):
         
         if existing_file is None:
             try:
-                print(f"    → Downloading to incoming folder...")
+                print("    → Downloading to incoming folder...")
                 
                 # Get source folder from configuration
                 source_path = config.get('DEFAULT', 'source', fallback='')
@@ -645,7 +652,7 @@ def perform_complete_sync_cli(cloud_config, repo_path):
                 
                 if success:
                     downloaded_count += 1
-                    print(f"    → Downloaded successfully")
+                    print("    → Downloaded successfully")
                     
                     # Register and move if it's a FITS file
                     if incoming_file_path.lower().endswith(('.fits', '.fit', '.fts')):
@@ -660,20 +667,20 @@ def perform_complete_sync_cli(cloud_config, repo_path):
                                 # File already exists in repository, delete the downloaded copy
                                 try:
                                     os.remove(incoming_file_path)
-                                    print(f"    → File already exists in repository, deleted incoming copy")
+                                    print("    → File already exists in repository, deleted incoming copy")
                                 except OSError as e:
                                     print(f"    → File exists but failed to delete incoming copy: {e}")
                             else:
-                                print(f"    → Registered and moved to repository")
+                                print("    → Registered and moved to repository")
                         else:
-                            print(f"    → Downloaded but failed to register")
+                            print("    → Downloaded but failed to register")
                     else:
-                        print(f"    → Downloaded non-FITS file")
+                        print("    → Downloaded non-FITS file")
                         
             except Exception as e:
                 logging.error(f"Failed to download {cloud_file['name']}: {e}")
     
-    print(f"\nPhase 1 completed:")
+    print("\nPhase 1 completed:")
     print(f"  Files downloaded: {downloaded_count}")
     print(f"  Files registered: {registered_count}")
     

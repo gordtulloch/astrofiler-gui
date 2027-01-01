@@ -1,11 +1,22 @@
-import os
-import logging
-import configparser
 import base64
+import configparser
+import logging
+import os
+
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QPushButton, 
-                               QLabel, QFrame, QMessageBox, QGroupBox, QApplication)
 from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QFrame,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
+)
+
 from ..paths import get_config_path
 
 logger = logging.getLogger(__name__)
@@ -35,7 +46,7 @@ def _get_gcs_client(auth_info):
         from google.cloud import storage
         from google.oauth2 import service_account
         
-        if 'auth_string' in auth_info and auth_info['auth_string']:
+        if auth_info.get('auth_string'):
             # Check if it's a file path to a service account key
             auth_path = auth_info['auth_string']
             if os.path.exists(auth_path) and auth_path.endswith('.json'):
@@ -509,8 +520,8 @@ class CloudSyncDialog(QDialog):
         if reply == QMessageBox.Yes:
             try:
                 # First validate bucket access (can take time; show immediate feedback)
-                from PySide6.QtWidgets import QProgressDialog
                 from PySide6.QtCore import Qt
+                from PySide6.QtWidgets import QProgressDialog
 
                 validate_progress = QProgressDialog("Validating bucket access...", None, 0, 0, self)
                 validate_progress.setWindowModality(Qt.WindowModal)
@@ -572,7 +583,7 @@ class CloudSyncDialog(QDialog):
                     QMessageBox.critical(
                         self,
                         "Analysis Error",
-                        f"An error occurred during cloud analysis:\n\n{str(e)}\n\n"
+                        f"An error occurred during cloud analysis:\n\n{e!s}\n\n"
                         f"Please check your cloud configuration and try again."
                     )
     
@@ -607,15 +618,15 @@ class CloudSyncDialog(QDialog):
                                        f"Please check your service account permissions.")
                 elif "401" in str(e) or "unauthorized" in str(e).lower():
                     QMessageBox.critical(self, "Authentication Failed", 
-                                       f"Authentication failed.\n\n"
-                                       f"Please check your service account key file.")
+                                       "Authentication failed.\n\n"
+                                       "Please check your service account key file.")
                 else:
-                    QMessageBox.critical(self, "Cloud Error", f"Error accessing bucket: {str(e)}")
+                    QMessageBox.critical(self, "Cloud Error", f"Error accessing bucket: {e!s}")
                 return False
                 
         except Exception as e:
             QMessageBox.critical(self, "Configuration Error", 
-                               f"Error validating cloud configuration: {str(e)}")
+                               f"Error validating cloud configuration: {e!s}")
             return False
 
     def perform_cloud_analysis(self):
@@ -624,8 +635,8 @@ class CloudSyncDialog(QDialog):
         
         try:
             # Show progress dialog
-            from PySide6.QtWidgets import QProgressDialog
             from PySide6.QtCore import Qt
+            from PySide6.QtWidgets import QProgressDialog
             
             progress = QProgressDialog("Analyzing cloud storage...", "Cancel", 0, 0, self)
             progress.setWindowModality(Qt.WindowModal)
@@ -733,7 +744,7 @@ class CloudSyncDialog(QDialog):
                 )
             else:
                 results_message += (
-                    f"✅ No duplicates found in cloud storage!\n\n"
+                    "✅ No duplicates found in cloud storage!\n\n"
                 )
             
             if hash_function_available and matches_found > 0:
@@ -745,8 +756,8 @@ class CloudSyncDialog(QDialog):
                 )
             
             results_message += (
-                f"✅ Files with cloud URLs can now be synchronized.\n"
-                f"💡 Use the Sync button to upload/download files."
+                "✅ Files with cloud URLs can now be synchronized.\n"
+                "💡 Use the Sync button to upload/download files."
             )
             
             # Show results with option to view duplicate details
@@ -780,7 +791,7 @@ class CloudSyncDialog(QDialog):
                 "🔍 Detailed Duplicate Analysis Report",
                 "=" * 50,
                 "",
-                f"Summary:",
+                "Summary:",
                 f"• Total cloud files: {duplicate_analysis.get('total_files', 0)}",
                 f"• Files with hash data: {duplicate_analysis.get('files_with_hashes', 0)}",
                 f"• Duplicate groups found: {duplicate_analysis.get('duplicate_groups', 0)}",
@@ -817,7 +828,7 @@ class CloudSyncDialog(QDialog):
             report_text = "\n".join(report_lines)
             
             # Create and show dialog
-            from PySide6.QtWidgets import QTextEdit, QVBoxLayout, QPushButton
+            from PySide6.QtWidgets import QPushButton, QTextEdit, QVBoxLayout
             
             dialog = QDialog(self)
             dialog.setWindowTitle("Cloud Storage Duplicate Analysis")
@@ -842,7 +853,7 @@ class CloudSyncDialog(QDialog):
             
         except Exception as e:
             logger.error(f"Error showing duplicate details: {e}")
-            QMessageBox.critical(self, "Error", f"Failed to show duplicate details: {str(e)}")
+            QMessageBox.critical(self, "Error", f"Failed to show duplicate details: {e!s}")
     
     def get_cloud_file_list(self, bucket_name, auth_info):
         """Get list of files from cloud storage"""
@@ -857,7 +868,7 @@ class CloudSyncDialog(QDialog):
             
         except Exception as e:
             logger.error(f"Error getting cloud file list: {e}")
-            raise Exception(f"Failed to get cloud file listing: {str(e)}")
+            raise Exception(f"Failed to get cloud file listing: {e!s}")
     
     def find_matching_local_file(self, cloud_file):
         """Find local file that matches the cloud file using filename and hash-based matching"""
@@ -960,7 +971,7 @@ class CloudSyncDialog(QDialog):
         """Build the cloud URL for a file"""
         try:
             # Use the URL already provided by the cloud listing
-            if 'url' in cloud_file and cloud_file['url']:
+            if cloud_file.get('url'):
                 return cloud_file['url']
             
             # Fallback: Build URL based on cloud vendor and file location
@@ -1024,10 +1035,12 @@ class CloudSyncDialog(QDialog):
     
     def perform_backup_sync(self):
         """Perform backup-only sync: upload local files that don't exist in cloud"""
-        from astrofiler.models import fitsFile
-        from PySide6.QtWidgets import QProgressDialog
-        from PySide6.QtCore import Qt
         import configparser
+
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QProgressDialog
+
+        from astrofiler.models import fitsFile
         
         try:
             # Get repository path from configuration
@@ -1195,16 +1208,18 @@ class CloudSyncDialog(QDialog):
             QMessageBox.critical(
                 self,
                 "Backup Sync Error",
-                f"An error occurred during backup sync:\n\n{str(e)}\n\n"
+                f"An error occurred during backup sync:\n\n{e!s}\n\n"
                 f"Please check the logs for more details."
             )
     
     def perform_complete_sync(self):
         """Perform complete bidirectional sync: download missing files from cloud and upload files without cloud URLs"""
-        from astrofiler.models import fitsFile
-        from PySide6.QtWidgets import QProgressDialog
-        from PySide6.QtCore import Qt
         import configparser
+
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QProgressDialog
+
+        from astrofiler.models import fitsFile
         
         try:
             # Get repository path from configuration
@@ -1482,16 +1497,18 @@ class CloudSyncDialog(QDialog):
             QMessageBox.critical(
                 self,
                 "Complete Sync Error",
-                f"An error occurred during complete sync:\n\n{str(e)}\n\n"
+                f"An error occurred during complete sync:\n\n{e!s}\n\n"
                 f"Please check the logs for more details."
             )
     
     def perform_on_demand_sync(self):
         """Perform on-demand sync: upload soft-deleted files and delete them locally"""
-        from astrofiler.models import fitsFile
-        from PySide6.QtWidgets import QProgressDialog
-        from PySide6.QtCore import Qt
         import configparser
+
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QProgressDialog
+
+        from astrofiler.models import fitsFile
         
         try:
             # Get repository path from configuration
@@ -1662,7 +1679,7 @@ class CloudSyncDialog(QDialog):
             QMessageBox.critical(
                 self,
                 "On Demand Sync Error",
-                f"An error occurred during on-demand sync:\n\n{str(e)}\n\n"
+                f"An error occurred during on-demand sync:\n\n{e!s}\n\n"
                 f"Please check the logs for more details."
             )
     

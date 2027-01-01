@@ -12,23 +12,21 @@ Note: PySiril requires manual installation from https://gitlab.com/free-astro/py
 If PySiril is not available, falls back to astropy-based simple averaging.
 """
 
-import os
-import logging
-import hashlib
-import datetime
-import shutil
 import configparser
-from pathlib import Path
+import datetime
+import hashlib
+import logging
+import os
 
 try:
     import winreg  # For checking Windows Developer Mode
 except ImportError:
     winreg = None  # Not on Windows
-from typing import Optional, Dict, Any, List, Callable
+from collections.abc import Callable
+from typing import Any
 
-from ..models import Masters, fitsSession, fitsFile, db
-from ..config import get_temp_folder
-from ..paths import get_config_path, default_repo_folder
+from ..models import Masters, fitsFile, fitsSession
+from ..paths import default_repo_folder, get_config_path
 from .utils import fits_image_data
 
 logger = logging.getLogger(__name__)
@@ -170,7 +168,7 @@ class MasterFrameManager:
         os.makedirs(thumbs_dir, exist_ok=True)
         return thumbs_dir
 
-    def _write_light_session_thumbnail(self, stacked_fits_path: str, session_id: str, width_px: int = 150) -> Optional[str]:
+    def _write_light_session_thumbnail(self, stacked_fits_path: str, session_id: str, width_px: int = 150) -> str | None:
         """Write a PNG thumbnail for a stacked FITS file into the repository Thumbnails folder.
 
         The thumbnail will be width_px wide and preserve aspect ratio. File is named "<session_id>.png".
@@ -181,8 +179,8 @@ class MasterFrameManager:
             if not session_id:
                 return None
 
-            from astropy.io import fits
             import numpy as np
+            from astropy.io import fits
             from PIL import Image
 
             with fits.open(stacked_fits_path) as hdul:
@@ -267,7 +265,7 @@ class MasterFrameManager:
             logger.warning(f"Failed to write thumbnail for session {session_id}: {e}")
             return None
     
-    def find_matching_master(self, session_data: Dict[str, Any], cal_type: str) -> Optional[Masters]:
+    def find_matching_master(self, session_data: dict[str, Any], cal_type: str) -> Masters | None:
         """
         Find a matching master frame for the given session and calibration type.
         
@@ -305,8 +303,8 @@ class MasterFrameManager:
     
     def create_master_from_session(self, session_id: str, cal_type: str, 
                                  min_files: int = 2, 
-                                 progress_callback: Optional[Callable] = None,
-                                 verbose: bool = False) -> Optional[Masters]:
+                                 progress_callback: Callable | None = None,
+                                 verbose: bool = False) -> Masters | None:
         """
         Create a master calibration frame from a session's files using advanced Siril integration.
         
@@ -348,7 +346,7 @@ class MasterFrameManager:
                 logger.info(f"Exposure: {session.fitsSessionExposure}s")
                 logger.info(f"Binning: {session.fitsSessionBinningX}x{session.fitsSessionBinningY}")
                 logger.info(f"Temperature: {session.fitsSessionCCDTemp}°C")
-                logger.info(f"\nFiles being stacked:")
+                logger.info("\nFiles being stacked:")
                 for i, f in enumerate(files, 1):
                     logger.info(f"  {i:3d}. {os.path.basename(f.fitsFileName)}")
                     if verbose and cal_type.lower() in ('dark', 'flatdark'):
@@ -456,12 +454,12 @@ class MasterFrameManager:
     
     def _create_master_sigma_clip(
         self,
-        file_paths: List[str],
+        file_paths: list[str],
         output_path: str,
         cal_type: str,
-        progress_callback: Optional[Callable] = None,
-        reference_path: Optional[str] = None,
-        thumbnail_session_id: Optional[str] = None,
+        progress_callback: Callable | None = None,
+        reference_path: str | None = None,
+        thumbnail_session_id: str | None = None,
     ) -> bool:
         """
         Create master frame using sigma-clipped averaging (internal implementation).
@@ -476,8 +474,8 @@ class MasterFrameManager:
             True if successful, False otherwise
         """
         try:
-            from astropy.io import fits
             import numpy as np
+            from astropy.io import fits
             try:
                 import astroalign as aa  # type: ignore
             except Exception:
@@ -627,15 +625,15 @@ class MasterFrameManager:
                         "object deblending overflow" in str(e)
                     )
                     if should_fallback:
-                        def _try_wcs_reproject() -> Optional[np.ndarray]:
+                        def _try_wcs_reproject() -> np.ndarray | None:
                             if ref_header is None or ref_full is None:
                                 return None
                             if data.ndim != 2 or ref_full.ndim != 2:
                                 return None
                             try:
-                                from astropy.wcs import WCS
-                                from astropy.wcs import FITSFixedWarning
                                 import warnings
+
+                                from astropy.wcs import WCS, FITSFixedWarning
 
                                 warnings.filterwarnings('ignore', category=FITSFixedWarning)
                             except Exception:
@@ -896,11 +894,11 @@ class MasterFrameManager:
 
     def _create_light_stack_photometric_mean(
         self,
-        file_paths: List[str],
+        file_paths: list[str],
         output_path: str,
-        progress_callback: Optional[Callable] = None,
-        reference_path: Optional[str] = None,
-        thumbnail_session_id: Optional[str] = None,
+        progress_callback: Callable | None = None,
+        reference_path: str | None = None,
+        thumbnail_session_id: str | None = None,
     ) -> bool:
         """Create a photometry-safe light stack.
 
@@ -909,8 +907,8 @@ class MasterFrameManager:
         writes float32 output to preserve linearity for photometry.
         """
         try:
-            from astropy.io import fits
             import numpy as np
+            from astropy.io import fits
 
             try:
                 import astroalign as aa  # type: ignore
@@ -1015,15 +1013,15 @@ class MasterFrameManager:
                         "object deblending overflow" in str(e)
                     )
                     if should_fallback:
-                        def _try_wcs_reproject() -> Optional[np.ndarray]:
+                        def _try_wcs_reproject() -> np.ndarray | None:
                             if ref_full is None:
                                 return None
                             if data.ndim != 2 or ref_full.ndim != 2:
                                 return None
                             try:
-                                from astropy.wcs import WCS
-                                from astropy.wcs import FITSFixedWarning
                                 import warnings
+
+                                from astropy.wcs import WCS, FITSFixedWarning
 
                                 warnings.filterwarnings('ignore', category=FITSFixedWarning)
                             except Exception:
@@ -1075,7 +1073,7 @@ class MasterFrameManager:
                     raise
 
             # Validate and stream accumulate
-            valid_files: List[str] = []
+            valid_files: list[str] = []
             for i, file_path in enumerate(file_paths):
                 try:
                     with fits.open(file_path) as hdul:
@@ -1142,7 +1140,7 @@ class MasterFrameManager:
             logger.error("Error creating photometric light stack: %s", e, exc_info=True)
             return False
     
-    def _create_master_simple_average(self, file_paths: List[str], output_path: str) -> bool:
+    def _create_master_simple_average(self, file_paths: list[str], output_path: str) -> bool:
         """
         Fallback method to create master frame using simple averaging.
         
@@ -1154,8 +1152,8 @@ class MasterFrameManager:
             True if successful, False otherwise
         """
         try:
-            from astropy.io import fits
             import numpy as np
+            from astropy.io import fits
             
             if not file_paths:
                 return False
@@ -1199,7 +1197,7 @@ class MasterFrameManager:
             return False
     
     def _update_master_header(self, master_path: str, session: fitsSession, 
-                            files: List[fitsFile], cal_type: str):
+                            files: list[fitsFile], cal_type: str):
         """
         Update master frame FITS header with comprehensive metadata.
         
@@ -1254,12 +1252,12 @@ class MasterFrameManager:
                 header['HISTORY'] = f'Processing date: {datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")}'
                 
                 # Add comment
-                header['COMMENT'] = f'Created by AstroFiler Master Frame Manager v2.0'
+                header['COMMENT'] = 'Created by AstroFiler Master Frame Manager v2.0'
                 
         except Exception as e:
             logger.error(f"Error updating master frame header: {e}")
     
-    def validate_masters(self, progress_callback: Optional[Callable] = None) -> Dict[str, Any]:
+    def validate_masters(self, progress_callback: Callable | None = None) -> dict[str, Any]:
         """
         Validate all master frames in the database and filesystem.
         
@@ -1340,8 +1338,8 @@ class MasterFrameManager:
             logger.error(f"Error during master validation: {e}")
             return {'error': str(e)}
     
-    def cleanup_masters(self, retention_days: Optional[int] = None, 
-                       progress_callback: Optional[Callable] = None) -> Dict[str, Any]:
+    def cleanup_masters(self, retention_days: int | None = None, 
+                       progress_callback: Callable | None = None) -> dict[str, Any]:
         """
         Clean up old and unused master frames.
         
@@ -1462,7 +1460,7 @@ class MasterFrameManager:
             logger.error(f"Error updating session with master: {e}")
             return False
     
-    def get_master_statistics(self) -> Dict[str, Any]:
+    def get_master_statistics(self) -> dict[str, Any]:
         """
         Get comprehensive statistics about master frames.
         

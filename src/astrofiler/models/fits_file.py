@@ -5,7 +5,9 @@ This model represents individual FITS files in the system.
 """
 
 import peewee as pw
+
 from .base import BaseModel
+
 
 class fitsFile(BaseModel):
     """Model representing a FITS file in the system."""

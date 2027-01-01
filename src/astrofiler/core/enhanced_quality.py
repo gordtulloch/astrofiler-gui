@@ -10,19 +10,17 @@ This module provides advanced quality metrics including:
 - Image scale calculation from FITS headers
 """
 
-import os
-import logging
-import numpy as np
-import warnings
-from typing import Dict, List, Optional, Tuple
-from astropy.io import fits
-from astropy import units as u
-from astropy.coordinates import SkyCoord
-from astropy.wcs import WCS
-from astropy.wcs import FITSFixedWarning
-from astropy.stats import sigma_clipped_stats, mad_std
-from .utils import fits_image_data
 import datetime
+import logging
+import warnings
+from collections.abc import Callable
+
+import numpy as np
+from astropy.io import fits
+from astropy.stats import sigma_clipped_stats
+from astropy.wcs import WCS, FITSFixedWarning
+
+from .utils import fits_image_data
 
 # Suppress warnings for cleaner output
 warnings.filterwarnings('ignore', category=UserWarning)
@@ -39,8 +37,8 @@ except ImportError:
     logger.warning("SEP not available. Star detection will be limited.")
 
 try:
-    from scipy.optimize import curve_fit
     from scipy import ndimage
+    from scipy.optimize import curve_fit
     SCIPY_AVAILABLE = True
 except ImportError:
     SCIPY_AVAILABLE = False
@@ -62,7 +60,7 @@ class EnhancedQualityAnalyzer:
         self.min_area = 5  # Minimum area in pixels
         
     def analyze_image_quality(self, fits_file_path: str, 
-                            progress_callback: Optional[callable] = None) -> Dict:
+                            progress_callback: Callable | None = None) -> dict:
         """
         Perform comprehensive quality analysis with star detection and photometry.
         
@@ -157,7 +155,7 @@ class EnhancedQualityAnalyzer:
                 "file_path": fits_file_path
             }
     
-    def update_file_quality_metrics(self, fits_file_id: str, quality_results: Dict) -> bool:
+    def update_file_quality_metrics(self, fits_file_id: str, quality_results: dict) -> bool:
         """
         Update quality metrics in the database for a specific FITS file.
         
@@ -214,7 +212,7 @@ class EnhancedQualityAnalyzer:
             return False
     
     def analyze_and_update_file(self, fits_file_path: str, fits_file_id: str, 
-                              progress_callback: Optional[callable] = None) -> Dict:
+                              progress_callback: Callable | None = None) -> dict:
         """
         Perform quality analysis and update the database in one operation.
         
@@ -235,7 +233,7 @@ class EnhancedQualityAnalyzer:
         
         return results
     
-    def _calculate_image_scale(self, header: fits.Header) -> Optional[float]:
+    def _calculate_image_scale(self, header: fits.Header) -> float | None:
         """
         Calculate image scale in arcsec/pixel from FITS header.
         
@@ -330,7 +328,7 @@ class EnhancedQualityAnalyzer:
             logger.warning(f"Error calculating image SNR: {e}")
             return 0.0
     
-    def _get_pixel_size(self, header: fits.Header) -> Optional[float]:
+    def _get_pixel_size(self, header: fits.Header) -> float | None:
         """
         Determine pixel size in microns based on camera/instrument information.
         
@@ -397,11 +395,7 @@ class EnhancedQualityAnalyzer:
                 return 2.4
             elif any(x in full_name for x in ['asi294', 'zwo 294']):
                 return 4.63
-            elif any(x in full_name for x in ['asi2600', 'zwo 2600']):
-                return 3.76
-            elif any(x in full_name for x in ['asi533', 'zwo 533']):
-                return 3.76
-            elif any(x in full_name for x in ['qhy268']):
+            elif any(x in full_name for x in ['asi2600', 'zwo 2600']) or any(x in full_name for x in ['asi533', 'zwo 533']) or any(x in full_name for x in ['qhy268']):
                 return 3.76
             elif any(x in full_name for x in ['qhy294']):
                 return 4.63
@@ -413,7 +407,7 @@ class EnhancedQualityAnalyzer:
             logger.warning(f"Error determining pixel size: {e}")
             return None
     
-    def _detect_stars(self, data: np.ndarray) -> Optional[np.ndarray]:
+    def _detect_stars(self, data: np.ndarray) -> np.ndarray | None:
         """
         Detect stars in the image using SEP.
         
@@ -428,7 +422,7 @@ class EnhancedQualityAnalyzer:
             return None
         return self._detect_stars_sep(data)
     
-    def _detect_stars_sep(self, data: np.ndarray) -> Optional[np.ndarray]:
+    def _detect_stars_sep(self, data: np.ndarray) -> np.ndarray | None:
         """
         Detect stars using SEP (Source Extractor Python).
         
@@ -539,7 +533,7 @@ class EnhancedQualityAnalyzer:
             return None
     
     def _analyze_star_properties(self, data: np.ndarray, sources, 
-                               image_scale: Optional[float]) -> Dict:
+                               image_scale: float | None) -> dict:
         """
         Analyze properties of detected stars.
         
@@ -562,7 +556,7 @@ class EnhancedQualityAnalyzer:
             logger.warning(f"Error analyzing star properties: {e}")
             return {}
     
-    def _analyze_sep_measurements(self, sources, image_scale: Optional[float]) -> Dict:
+    def _analyze_sep_measurements(self, sources, image_scale: float | None) -> dict:
         """
         Analyze star properties from SEP measurements.
         
@@ -619,7 +613,7 @@ class EnhancedQualityAnalyzer:
             return {}
     
     
-    def _measure_star_properties(self, cutout: np.ndarray) -> Dict:
+    def _measure_star_properties(self, cutout: np.ndarray) -> dict:
         """
         Measure FWHM, eccentricity, and HFR for a single star cutout.
         
@@ -661,7 +655,7 @@ class EnhancedQualityAnalyzer:
             return {'fwhm': None, 'eccentricity': None, 'hfr': None}
     
     def _measure_fwhm_radial(self, cutout: np.ndarray, center_x: float, 
-                           center_y: float) -> Optional[float]:
+                           center_y: float) -> float | None:
         """
         Measure FWHM using radial profile method.
         
@@ -754,7 +748,7 @@ class EnhancedQualityAnalyzer:
             return None
     
     def _measure_eccentricity_moments(self, cutout: np.ndarray, center_x: float, 
-                                    center_y: float) -> Optional[float]:
+                                    center_y: float) -> float | None:
         """
         Measure eccentricity using image moments.
         
@@ -815,7 +809,7 @@ class EnhancedQualityAnalyzer:
             logger.debug(f"Error in eccentricity calculation: {e}")
             return None
     
-    def _measure_hfr(self, cutout: np.ndarray, center_x: float, center_y: float) -> Optional[float]:
+    def _measure_hfr(self, cutout: np.ndarray, center_x: float, center_y: float) -> float | None:
         """
         Measure Half Flux Radius (HFR).
         

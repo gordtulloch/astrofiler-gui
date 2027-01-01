@@ -115,7 +115,7 @@ def convert_directory(directory_path: str, output_directory: str = None) -> None
         else:
             failed += 1
     
-    print(f"\n--- Conversion Summary ---")
+    print("\n--- Conversion Summary ---")
     print(f"Successful: {successful}")
     print(f"Failed: {failed}")
     print(f"Total: {len(xisf_files)}")

@@ -6,12 +6,21 @@ This dialog allows users to select which auto-calibration operations to run
 with checkboxes for each workflow stage.
 """
 
-from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QCheckBox, 
-                            QPushButton, QLabel, QGroupBox, QTextEdit,
-                            QProgressBar, QMessageBox)
+
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QFont
-import logging
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QDialog,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QTextEdit,
+    QVBoxLayout,
+)
 
 
 class AutoCalibrationWorker(QThread):

@@ -35,11 +35,11 @@ Example:
     python SyncRepo.py -r /path/to/repository
 """
 
-import sys
-import os
 import argparse
-import logging
 import configparser
+import logging
+import os
+import sys
 from datetime import datetime
 
 # Configure Python path for new package structure - must be before any astrofiler imports
@@ -50,7 +50,8 @@ src_path = os.path.join(project_root, 'src')
 if src_path in sys.path:
     sys.path.remove(src_path)
 sys.path.insert(0, src_path)
-from astrofiler.paths import DEFAULT_CONFIG_PATH, get_log_path, default_repo_folder
+from astrofiler.paths import DEFAULT_CONFIG_PATH, default_repo_folder, get_log_path
+
 
 def ensure_astrofiler_imports():
     """Ensure astrofiler package can be imported correctly from src directory"""
@@ -60,6 +61,7 @@ def ensure_astrofiler_imports():
 
 from astrofiler.core import fitsProcessing
 from astrofiler.database import setup_database
+
 
 def setup_logging(verbose=False):
     """Setup logging configuration."""
@@ -157,7 +159,7 @@ Examples:
         if args.clear:
             logger.info("Clear mode detected - clearing database tables...")
             try:
-                from astrofiler.models import fitsFile, fitsSession, Mapping, Masters
+                from astrofiler.models import fitsFile, fitsSession
                 
                 # Clear all tables in dependency order
                 logger.info("Clearing fitsFile table...")
@@ -197,7 +199,7 @@ Examples:
             duplicate_count = 0
         
         # Report results
-        logger.info(f"=== Repository Sync Complete ===")
+        logger.info("=== Repository Sync Complete ===")
         logger.info(f"Files synchronized: {len(registered_files)}")
         if duplicate_count > 0:
             logger.info(f"Duplicate files skipped: {duplicate_count}")

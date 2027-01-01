@@ -8,6 +8,7 @@ location of files that exist both locally and in cloud storage.
 
 import peewee as pw
 
+
 def migrate(migrator, database, fake=False, **kwargs):
     """
     Add fitsFileCloudURL field to fitsFile table

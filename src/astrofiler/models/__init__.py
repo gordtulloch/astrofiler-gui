@@ -11,4 +11,4 @@ from .mapping import Mapping
 from .masters import Masters
 from .variable_stars import VariableStars
 
-__all__ = ['BaseModel', 'db', 'fitsFile', 'fitsSession', 'Mapping', 'Masters', 'VariableStars']
+__all__ = ['BaseModel', 'Mapping', 'Masters', 'VariableStars', 'db', 'fitsFile', 'fitsSession']

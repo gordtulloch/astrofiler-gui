@@ -1,15 +1,23 @@
-import os
-import time
 import logging
-import io
+import time
 from datetime import datetime
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, 
-                               QTreeWidget, QTreeWidgetItem, QSplitter,
-                               QSizePolicy, QPushButton)
-from PySide6.QtGui import QFont, QPixmap
 
-from astrofiler.models import fitsFile as FitsFileModel, fitsSession as FitsSessionModel
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSizePolicy,
+    QSplitter,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from astrofiler.models import fitsFile as FitsFileModel
+from astrofiler.models import fitsSession as FitsSessionModel
 
 logger = logging.getLogger(__name__)
 
@@ -220,7 +228,7 @@ class StatsWidget(QWidget):
             logger.debug("Statistics data loaded and cached")
             
         except Exception as e:
-            logging.error(f"Error loading stats data: {str(e)}")
+            logging.error(f"Error loading stats data: {e!s}")
     
     def load_recent_objects(self):
         """Load last 10 objects observed based on most recent sessions"""
@@ -252,7 +260,7 @@ class StatsWidget(QWidget):
                 self.recent_objects_table.addTopLevelItem(item)
                 
         except Exception as e:
-            logging.error(f"Error loading recent objects: {str(e)}")
+            logging.error(f"Error loading recent objects: {e!s}")
     
     def load_summary_stats(self):
         """Load summary statistics for FITS files and sessions"""
@@ -292,7 +300,7 @@ class StatsWidget(QWidget):
                 self.summary_table.addTopLevelItem(item)
                 
         except Exception as e:
-            logging.error(f"Error loading summary stats: {str(e)}")
+            logging.error(f"Error loading summary stats: {e!s}")
     
     def _count_astronomical_nights(self, dates):
         """Count unique astronomical nights from a list of dates"""
@@ -367,7 +375,7 @@ class StatsWidget(QWidget):
                 self.objects_table.addTopLevelItem(item)
                 
         except Exception as e:
-            logging.error(f"Error loading top objects: {str(e)}")
+            logging.error(f"Error loading top objects: {e!s}")
     
     def create_filter_pie_chart(self):
         """Create and display pie chart for filter usage"""
@@ -392,8 +400,8 @@ class StatsWidget(QWidget):
             self.chart_label.setText("Matplotlib not available for charts\nInstall matplotlib to view charts")
             logging.warning("Matplotlib import error")
         except Exception as e:
-            logging.error(f"Error creating pie chart: {str(e)}")
-            self.chart_label.setText(f"Error creating chart:\n{str(e)}")
+            logging.error(f"Error creating pie chart: {e!s}")
+            self.chart_label.setText(f"Error creating chart:\n{e!s}")
 
     def showEvent(self, event):
         """Handle show events to reload data when widget becomes visible"""

@@ -7,7 +7,12 @@ import numpy as np
 from astropy.io import fits
 
 from astrofiler.core.light_calibration import calibrate_light_frame
-from astrofiler.core.utils import exposures_match, is_dark_image_type, is_flat_dark_image_type, is_flat_image_type
+from astrofiler.core.utils import (
+    exposures_match,
+    is_dark_image_type,
+    is_flat_dark_image_type,
+    is_flat_image_type,
+)
 
 
 def _write_fits(path, data):

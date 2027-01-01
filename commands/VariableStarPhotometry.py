@@ -16,8 +16,6 @@ import json
 import logging
 import os
 import sys
-from typing import Optional
-
 
 # Configure Python path for new package structure - must be before any astrofiler imports
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -40,7 +38,7 @@ def setup_logging(verbose: bool = False) -> logging.Logger:
     return logging.getLogger(__name__)
 
 
-def _is_precalibrated_session(telescope: Optional[str], instrument: Optional[str]) -> bool:
+def _is_precalibrated_session(telescope: str | None, instrument: str | None) -> bool:
     telescope = telescope or ""
     instrument = instrument or ""
     return ("itelescope" in telescope.lower()) or ("seestar" in instrument.lower())
@@ -84,11 +82,13 @@ def main() -> int:
     stacked_path = args.stacked_fits
 
     if args.session:
-        from astrofiler.models import fitsSession as FitsSessionModel, fitsFile as FitsFileModel
+        import configparser
+
+        from astrofiler.core.auto_calibration import calibrate_light_frames
         from astrofiler.core.master_manager import get_master_manager
         from astrofiler.core.utils import sanitize_filesystem_name
-        import configparser
-        from astrofiler.core.auto_calibration import calibrate_light_frames
+        from astrofiler.models import fitsFile as FitsFileModel
+        from astrofiler.models import fitsSession as FitsSessionModel
 
         session_id = str(args.session)
         session = FitsSessionModel.get_by_id(session_id)

@@ -5,39 +5,40 @@ This module handles FITS file registration, header processing, hash calculation,
 compression, and database operations for importing astronomical images.
 """
 
-import os
-import hashlib
-import logging
-import uuid
-import zipfile
 import configparser
+import logging
+import os
 import shutil
+import uuid
 from datetime import datetime
 from math import cos, sin
-from typing import Optional, Dict, Any, List, Tuple, Union
+from typing import Any
+
 from astropy.io import fits
 from peewee import IntegrityError
 
+from ..exceptions import (
+    DatabaseError,
+    FileProcessingError,
+    FitsHeaderError,
+    ValidationError,
+)
+from ..paths import default_repo_folder, default_source_folder, get_config_path
+from ..types import FilePath
+from .compress_files import get_fits_compressor
+from .file_formats import get_file_format_processor
+from .services.file_hash_calculator import get_file_hash_calculator
 from .utils import (
-    normalize_file_path,
-    sanitize_filesystem_name,
     dwarfFixHeader,
-    mapFitsHeader,
     get_master_calibration_path,
     is_dark_image_type,
     is_flat_dark_image_type,
     is_flat_image_type,
+    mapFitsHeader,
+    normalize_file_path,
     normalize_image_type,
+    sanitize_filesystem_name,
 )
-from ..types import FilePath, FitsHeaderDict, ProcessingResult, QualityMetrics
-from ..exceptions import (
-    FileProcessingError, FitsHeaderError, DatabaseError, 
-    ValidationError, AstroFilerError
-)
-from .file_formats import get_file_format_processor
-from .services.file_hash_calculator import get_file_hash_calculator
-from .compress_files import get_fits_compressor
-from ..paths import get_config_path, default_repo_folder, default_source_folder
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +60,7 @@ class FileProcessor:
         self.hash_calculator = get_file_hash_calculator()
         self.compressor = get_fits_compressor()
 
-    def calculateFileHash(self, filePath: FilePath) -> Optional[str]:
+    def calculateFileHash(self, filePath: FilePath) -> str | None:
         """
         Calculate SHA-256 hash of a file for duplicate detection.
         
@@ -79,12 +80,12 @@ class FileProcessor:
     def registerMasters(
         self,
         progress_callback=None,
-        source_folder: Optional[str] = None,
+        source_folder: str | None = None,
         moveFiles: bool = False,
-        destination_folder: Optional[str] = None,
+        destination_folder: str | None = None,
         precount: bool = False,
         master_callback=None,
-    ) -> List[str]:
+    ) -> list[str]:
         """Scan a folder for existing master calibration FITS files and register them.
 
         Detection is based on FITS header `IMAGETYP` containing 'MASTER' and one of
@@ -101,7 +102,7 @@ class FileProcessor:
             List of registered master IDs.
         """
         scan_folder = source_folder if source_folder else self.sourceFolder
-        master_ids: List[str] = []
+        master_ids: list[str] = []
 
         logger.info(f"registerMasters: scanning folder: {scan_folder}")
 
@@ -284,7 +285,8 @@ class FileProcessor:
         try:
             # Import here to avoid circular imports
             try:
-                from ..models import Masters, fitsFile as FitsFileModel
+                from ..models import Masters
+                from ..models import fitsFile as FitsFileModel
             except ImportError:
                 raise DatabaseError(
                     "Masters table not available yet. Run migrations to create Masters table.",
@@ -295,7 +297,7 @@ class FileProcessor:
             try:
                 with fits.open(file_path, mode='readonly') as hdul:
                     hdr = hdul[0].header
-            except (OSError, IOError) as e:
+            except OSError as e:
                 raise FileProcessingError(
                     f"Cannot read FITS file: {e}",
                     file_path=file_path,
@@ -452,7 +454,7 @@ class FileProcessor:
         
         return None
 
-    def submitFileToDB(self, fileName: str, hdr: Any, fileHash: Optional[str] = None) -> Optional[str]:
+    def submitFileToDB(self, fileName: str, hdr: Any, fileHash: str | None = None) -> str | None:
         """
         Submit FITS file to database after processing.
         
@@ -602,7 +604,7 @@ class FileProcessor:
                 error_code="DB_UNEXPECTED_ERROR"
             )
 
-    def registerFitsImage(self, root: str, file: str, moveFiles: bool) -> Union[str, bool]:
+    def registerFitsImage(self, root: str, file: str, moveFiles: bool) -> str | bool:
         """
         Register a FITS image file, process headers, and move to repository structure.
         
@@ -633,7 +635,7 @@ class FileProcessor:
                 error_code="UNEXPECTED_REGISTRATION_ERROR"
             )
     
-    def _register_fits_image_internal(self, root: str, file: str, moveFiles: bool) -> Union[str, bool]:
+    def _register_fits_image_internal(self, root: str, file: str, moveFiles: bool) -> str | bool:
         """Internal implementation of FITS image registration with proper error handling."""
         newFitsFileId = None
         file_name, file_extension = os.path.splitext(os.path.join(root, file))
@@ -667,7 +669,7 @@ class FileProcessor:
                 if "fit" not in file_extension.lower():
                     logger.debug(f"Ignoring unsupported file {os.path.join(root, file)}")
                     return False
-        except FileProcessingError as e:
+        except FileProcessingError:
             # Re-raise file processing errors
             raise
         
@@ -683,7 +685,7 @@ class FileProcessor:
             hdul = fits.open(os.path.join(root, file), mode='readonly')
             hdr = hdul[0].header
             hdul.close()
-        except (OSError, IOError) as e:
+        except OSError as e:
             raise FileProcessingError(
                 f"Cannot read FITS file: {e}",
                 file_path=os.path.join(root, file),
@@ -820,7 +822,7 @@ class FileProcessor:
             datestr = datestr[0:datestr.find('.')] if '.' in datestr else datestr
             dateobj = datetime.strptime(datestr, '%Y-%m-%d %H:%M:%S')
             fitsDate = dateobj.strftime("%Y%m%d%H%M%S")
-        except ValueError as e:
+        except ValueError:
             raise ValidationError(
                 f"Invalid date format in DATE-OBS field: {date_obs}",
                 field="DATE-OBS",
@@ -931,7 +933,7 @@ class FileProcessor:
                     hdul.flush()
                 
                 logger.info(f"Saved modified header for {file}")
-            except (OSError, IOError) as e:
+            except OSError as e:
                 logger.error(f"File I/O error saving modified header for {file}: {e}")
                 # Continue processing despite header save failure
             except Exception as e:

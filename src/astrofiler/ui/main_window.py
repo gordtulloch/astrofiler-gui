@@ -1,10 +1,19 @@
-import os
 import logging
-from typing import Callable, Optional
-from PySide6.QtCore import Qt, QUrl, QTimer
-from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QMainWindow, 
-                               QStackedWidget, QStatusBar, QMessageBox, QDialog)
-from PySide6.QtGui import QAction, QDesktopServices
+import os
+from collections.abc import Callable
+
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QMainWindow,
+    QMessageBox,
+    QStackedWidget,
+    QStatusBar,
+    QVBoxLayout,
+    QWidget,
+)
 
 from .. import __version__
 from ..paths import resource_path
@@ -53,7 +62,7 @@ def detect_system_theme():
 class AstroFilerGUI(QMainWindow):
     """Main GUI class that encapsulates the entire AstroFiler application interface"""
     
-    def __init__(self, status_callback: Optional[Callable[[str], None]] = None):
+    def __init__(self, status_callback: Callable[[str], None] | None = None):
         super().__init__()
         self._status_callback = status_callback
         self.current_theme = "Dark"
@@ -406,7 +415,7 @@ class AstroFilerGUI(QMainWindow):
 
     def download_repo(self):
         """Download repository via Images widget - REMOVED"""
-        pass  # Method kept for compatibility but functionality removed
+        # Method kept for compatibility but functionality removed
 
     def clear_repo(self):
         """Clear repository via Images widget"""

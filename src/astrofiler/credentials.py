@@ -22,7 +22,6 @@ import re
 import stat
 import sys
 from pathlib import Path
-from typing import Optional
 
 from .paths import get_config_path
 
@@ -67,7 +66,7 @@ def _warn_no_keyring_once() -> None:
         )
 
 
-def _scrub_ini_option(option: str, config_path: Optional[str] = None) -> None:
+def _scrub_ini_option(option: str, config_path: str | None = None) -> None:
     """Remove ``option`` from the ini file line by line, preserving comments and layout."""
     path = Path(config_path) if config_path else get_config_path()
     if not path.is_file():
@@ -80,7 +79,7 @@ def _scrub_ini_option(option: str, config_path: Optional[str] = None) -> None:
         path.write_bytes(scrubbed.encode("utf-8"))
 
 
-def protect_config_file(config_path: Optional[str] = None) -> None:
+def protect_config_file(config_path: str | None = None) -> None:
     """Restrict the ini file to the current user (POSIX only; Windows profile ACLs already do this)."""
     if sys.platform == "win32":
         return
@@ -92,7 +91,7 @@ def protect_config_file(config_path: Optional[str] = None) -> None:
         logger.debug(f"Could not restrict permissions on {path}: {e}")
 
 
-def get_ini_secret(config, option: str, config_path: Optional[str] = None) -> str:
+def get_ini_secret(config, option: str, config_path: str | None = None) -> str:
     """Return a secret, preferring the keyring; migrates a legacy plain-text ini value.
 
     ``config`` is an already-loaded ``ConfigParser``; ``config_path`` is the file it

@@ -1,11 +1,20 @@
-import os
 import logging
+import os
 import sqlite3
+
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, 
-                               QPushButton, QTreeWidget, QTreeWidgetItem,
-                               QProgressDialog, QApplication, QMessageBox)
-from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (
+    QApplication,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QProgressDialog,
+    QPushButton,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
 from astrofiler.models import fitsFile as FitsFileModel
 from astrofiler.paths import get_database_path
@@ -176,10 +185,10 @@ class DuplicatesWidget(QWidget):
                 self.delete_button.setEnabled(False)
                 
         except Exception as e:
-            logging.error(f"Error refreshing duplicates: {str(e)}")
+            logging.error(f"Error refreshing duplicates: {e!s}")
             if progress_dialog:
                 progress_dialog.close()
-            self.info_label.setText(f"Error loading duplicates: {str(e)}")
+            self.info_label.setText(f"Error loading duplicates: {e!s}")
             self.delete_button.setEnabled(False)
     
     def delete_duplicates(self):
@@ -250,7 +259,7 @@ class DuplicatesWidget(QWidget):
                         deleted_count += 1
                         
                     except Exception as e:
-                        logging.error(f"Error deleting duplicate file {fits_file.fitsFileName}: {str(e)}")
+                        logging.error(f"Error deleting duplicate file {fits_file.fitsFileName}: {e!s}")
                         error_count += 1
             
             # Close progress dialog
@@ -269,11 +278,11 @@ class DuplicatesWidget(QWidget):
             self.refresh_duplicates()
             
         except Exception as e:
-            logging.error(f"Error during duplicate deletion: {str(e)}")
+            logging.error(f"Error during duplicate deletion: {e!s}")
             if progress_dialog:
                 progress_dialog.close()
             QMessageBox.critical(
                 self, 
                 "Deletion Error", 
-                f"An error occurred during deletion: {str(e)}"
+                f"An error occurred during deletion: {e!s}"
             )

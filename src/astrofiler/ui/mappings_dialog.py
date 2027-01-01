@@ -1,17 +1,29 @@
-import os
 import logging
-import configparser
+import os
 import shutil
 import time
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QScrollArea, 
-                               QWidget, QPushButton, QCheckBox, QComboBox, 
-                               QLabel, QGridLayout, QDialogButtonBox, 
-                               QProgressDialog, QMessageBox, QApplication)
-
 from astropy.io import fits
-from astrofiler.models import fitsFile as FitsFileModel, Mapping as MappingModel
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QProgressDialog,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
+
+from astrofiler.models import Mapping as MappingModel
+from astrofiler.models import fitsFile as FitsFileModel
 
 logger = logging.getLogger(__name__)
 

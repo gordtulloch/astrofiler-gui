@@ -13,18 +13,24 @@ The converter extracts the header information as FITS-compatible cards and conve
 Thanks to 
 """
 
+import gzip
+import logging
 import os
+import struct
 import xml.etree.ElementTree as ET
+import zlib
+from typing import Any
+
+import lz4.frame
 import numpy as np
 from astropy.io import fits
-import struct
-import gzip
-import lz4.frame
-import zlib
-from typing import Dict, Any, Tuple, Optional, Union
-import logging
-from .data_conversion import prepare_fits_data, validate_data_integrity, log_data_statistics
-from .xisf_types import XISFSampleFormat, XISFGeometry
+
+from .data_conversion import (
+    log_data_statistics,
+    prepare_fits_data,
+    validate_data_integrity,
+)
+from .xisf_types import XISFGeometry, XISFSampleFormat
 
 logger = logging.getLogger(__name__)
 
@@ -104,7 +110,7 @@ class XISFConverter:
                 self.data_offset = 16 + xml_length
                 
                 logger.info(f"Successfully read XISF file: {self.file_path}")
-                logger.debug(f"Binary header size: 16 bytes")
+                logger.debug("Binary header size: 16 bytes")
                 logger.debug(f"XML header size: {xml_length} bytes")
                 logger.debug(f"Binary data offset: {self.data_offset}")
                 
@@ -480,7 +486,7 @@ class XISFConverter:
         
         return self.image_data
     
-    def convert_to_fits(self, output_path: Optional[str] = None) -> str:
+    def convert_to_fits(self, output_path: str | None = None) -> str:
         """
         Convert the XISF file to FITS format.
         
@@ -541,7 +547,7 @@ class XISFConverter:
         finally:
             hdu_list.close()
     
-    def get_header_cards(self) -> Dict[str, Any]:
+    def get_header_cards(self) -> dict[str, Any]:
         """
         Get the extracted header cards as a dictionary.
         
@@ -550,7 +556,7 @@ class XISFConverter:
         """
         return self.header_cards.copy()
     
-    def get_image_info(self) -> Dict[str, Any]:
+    def get_image_info(self) -> dict[str, Any]:
         """
         Get information about the image.
         

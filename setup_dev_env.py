@@ -3,8 +3,8 @@
 Development environment setup for AstroFiler
 Adds the src directory to Python path for local development
 """
-import sys
 import os
+import sys
 
 # Add the src directory to Python path
 project_root = os.path.dirname(os.path.abspath(__file__))
@@ -28,12 +28,12 @@ if __name__ == "__main__":
         print("✓ fitsProcessing imported successfully")
         
         # Test individual components
-        from astrofiler.core import FileProcessor, CalibrationProcessor
+        from astrofiler.core import CalibrationProcessor, FileProcessor
         print("✓ Core components imported successfully")
         
         # Test types and exceptions
-        from astrofiler.types import FitsHeaderDict, FilePath
         from astrofiler.exceptions import AstroFilerError
+        from astrofiler.types import FilePath, FitsHeaderDict
         print("✓ Types and exceptions imported successfully")
         
         print("\n🎉 All imports successful! Development environment ready.")

@@ -1,9 +1,15 @@
-import os
 import logging
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, 
-                               QTextEdit, QMessageBox)
+import os
+
 from PySide6.QtGui import QFont, QTextCursor
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QMessageBox,
+    QPushButton,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ..paths import get_log_path
 
@@ -60,7 +66,7 @@ class LogWidget(QWidget):
                 self.log_text.setPlainText("Log file not found.")
                 logger.warning(f"Log file not found: {self.log_file_path}")
         except Exception as e:
-            self.log_text.setPlainText(f"Error loading log file: {str(e)}")
+            self.log_text.setPlainText(f"Error loading log file: {e!s}")
             logger.error(f"Error loading log file: {e}")
     
     def clear_log(self):
@@ -113,7 +119,7 @@ class LogWidget(QWidget):
             error_msg = QMessageBox(self)
             error_msg.setIcon(QMessageBox.Warning)
             error_msg.setWindowTitle("Error")
-            error_msg.setText(f"Failed to clear log file: {str(e)}")
+            error_msg.setText(f"Failed to clear log file: {e!s}")
             error_msg.setStyleSheet("""
                 QMessageBox {
                     background-color: #2d2d2d;

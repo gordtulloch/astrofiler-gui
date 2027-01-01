@@ -8,16 +8,13 @@ including creating light sessions, calibration sessions, and linking them togeth
 import logging
 import uuid
 from datetime import datetime, timedelta
-from typing import Optional, List, Union
+
 from peewee import IntegrityError
 
 from ..models.fits_file import fitsFile as FitsFileModel
 from ..models.fits_session import fitsSession as fitsSessionModel
 from .utils import (
     exposures_match,
-    is_dark_image_type,
-    is_flat_dark_image_type,
-    is_flat_image_type,
 )
 
 logger = logging.getLogger(__name__)
@@ -30,7 +27,6 @@ class SessionProcessor:
     
     def __init__(self) -> None:
         """Initialize SessionProcessor."""
-        pass
     
     def createLightSessions(self, progress_callback=None):
         """
@@ -675,7 +671,7 @@ class SessionProcessor:
         flatdark_sessions_created = len(createdFlatDarkSessions)
         total_sessions_created = bias_sessions_created + dark_sessions_created + flat_sessions_created + flatdark_sessions_created
         
-        logger.info(f"Calibration session creation complete:")
+        logger.info("Calibration session creation complete:")
         logger.info(f"  Bias sessions: {bias_sessions_created} (from {total_biases} files)")
         logger.info(f"  Dark sessions: {dark_sessions_created} (from {total_darks} files)")
         logger.info(f"  Flat sessions: {flat_sessions_created} (from {total_flats} files)")
@@ -826,7 +822,7 @@ class SessionProcessor:
             logger.info(f"Session linking complete. Updated {len(updated_sessions)} light sessions with calibration links")
             
         except Exception as e:
-            logger.error(f"Error in linkSessions: {str(e)}")
+            logger.error(f"Error in linkSessions: {e!s}")
             raise
         
         return updated_sessions

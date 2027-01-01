@@ -16,10 +16,10 @@ Examples:
     python migrate.py status
 """
 
-import sys
-import os
 import argparse
 import logging
+import os
+import sys
 
 # Configure Python path for new package structure - must be before any astrofiler imports
 project_root = os.path.dirname(os.path.abspath(__file__))
@@ -34,12 +34,12 @@ from astrofiler.paths import get_log_path
 # Now import astrofiler modules
 try:
     from astrofiler.database import (
-        setup_database,
         create_migration,
-        run_migrations,
         get_migration_status,
-        reset_migration_history,
         reset_database_file,
+        reset_migration_history,
+        run_migrations,
+        setup_database,
     )
     from astrofiler.exceptions import DatabaseError
 except ImportError as e:

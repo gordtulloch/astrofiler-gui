@@ -14,6 +14,7 @@ metadata for the auto-calibration system:
 
 import peewee as pw
 
+
 def migrate(migrator, database, fake=False, **kwargs):
     """
     Add calibration tracking fields to fitsFile table

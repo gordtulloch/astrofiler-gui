@@ -4,12 +4,14 @@ Masters model for AstroFiler.
 This model handles master calibration frames separately from fitsFile and fitsSession models.
 """
 
-import peewee as pw
 import datetime
 import hashlib
-import os
 import logging
+import os
 import time
+
+import peewee as pw
+
 from .base import BaseModel
 
 logger = logging.getLogger(__name__)

@@ -7,9 +7,9 @@ following Single Responsibility Principle.
 
 import hashlib
 import logging
-from typing import Optional
-from ...types import FilePath
+
 from ...exceptions import FileProcessingError
+from ...types import FilePath
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +49,7 @@ class FileHashCalculator:
                 for chunk in iter(lambda: f.read(self.buffer_size), b""):
                     hash_sha256.update(chunk)
             return hash_sha256.hexdigest()
-        except (OSError, IOError) as e:
+        except OSError as e:
             logger.error(f"Error reading file for SHA-256 calculation: {file_path}")
             raise FileProcessingError(
                 f"Cannot read file for hash calculation: {e}",
@@ -57,7 +57,7 @@ class FileHashCalculator:
                 error_code="FILE_READ_ERROR"
             )
         except Exception as e:
-            logger.error(f"Unexpected error calculating SHA-256 for {file_path}: {str(e)}")
+            logger.error(f"Unexpected error calculating SHA-256 for {file_path}: {e!s}")
             raise FileProcessingError(
                 f"Hash calculation failed: {e}",
                 file_path=str(file_path),
@@ -83,7 +83,7 @@ class FileHashCalculator:
                 for chunk in iter(lambda: f.read(self.buffer_size), b""):
                     hash_md5.update(chunk)
             return hash_md5.hexdigest()
-        except (OSError, IOError) as e:
+        except OSError as e:
             logger.error(f"Error reading file for MD5 calculation: {file_path}")
             raise FileProcessingError(
                 f"Cannot read file for hash calculation: {e}",
@@ -91,7 +91,7 @@ class FileHashCalculator:
                 error_code="FILE_READ_ERROR"
             )
         except Exception as e:
-            logger.error(f"Unexpected error calculating MD5 for {file_path}: {str(e)}")
+            logger.error(f"Unexpected error calculating MD5 for {file_path}: {e!s}")
             raise FileProcessingError(
                 f"Hash calculation failed: {e}",
                 file_path=str(file_path),
@@ -117,7 +117,7 @@ class FileHashCalculator:
                 for chunk in iter(lambda: f.read(self.buffer_size), b""):
                     hash_sha1.update(chunk)
             return hash_sha1.hexdigest()
-        except (OSError, IOError) as e:
+        except OSError as e:
             logger.error(f"Error reading file for SHA-1 calculation: {file_path}")
             raise FileProcessingError(
                 f"Cannot read file for hash calculation: {e}",
@@ -125,7 +125,7 @@ class FileHashCalculator:
                 error_code="FILE_READ_ERROR"
             )
         except Exception as e:
-            logger.error(f"Unexpected error calculating SHA-1 for {file_path}: {str(e)}")
+            logger.error(f"Unexpected error calculating SHA-1 for {file_path}: {e!s}")
             raise FileProcessingError(
                 f"Hash calculation failed: {e}",
                 file_path=str(file_path),
@@ -180,7 +180,7 @@ class FileHashCalculator:
             # Return results
             return {algorithm: hasher.hexdigest() for algorithm, hasher in hashers.items()}
             
-        except (OSError, IOError) as e:
+        except OSError as e:
             logger.error(f"Error reading file for hash calculation: {file_path}")
             raise FileProcessingError(
                 f"Cannot read file for hash calculation: {e}",
@@ -188,7 +188,7 @@ class FileHashCalculator:
                 error_code="FILE_READ_ERROR"
             )
         except Exception as e:
-            logger.error(f"Unexpected error calculating hashes for {file_path}: {str(e)}")
+            logger.error(f"Unexpected error calculating hashes for {file_path}: {e!s}")
             raise FileProcessingError(
                 f"Hash calculation failed: {e}",
                 file_path=str(file_path),
@@ -197,7 +197,7 @@ class FileHashCalculator:
 
 
 # Global instance for convenience
-_global_calculator: Optional[FileHashCalculator] = None
+_global_calculator: FileHashCalculator | None = None
 
 
 def get_file_hash_calculator() -> FileHashCalculator:

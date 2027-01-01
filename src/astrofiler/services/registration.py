@@ -4,7 +4,7 @@ import configparser
 import logging
 import socket
 import threading
-from typing import Callable, Optional
+from collections.abc import Callable
 
 from .. import __version__
 from ..paths import get_config_path
@@ -50,7 +50,7 @@ def ping_once(host: str, port: int, timeout_seconds: float) -> None:
 
 
 def start_startup_ping(
-    status_callback: Optional[Callable[[str], None]] = None,
+    status_callback: Callable[[str], None] | None = None,
 ) -> None:
     """Kick off a background registration ping.
 

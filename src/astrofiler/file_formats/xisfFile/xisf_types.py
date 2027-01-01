@@ -5,9 +5,7 @@ This module contains the data type definitions used by the XISF converter
 to avoid circular import issues.
 """
 
-import struct
 from enum import Enum
-from typing import Tuple
 
 
 class XISFSampleFormat(Enum):
@@ -180,7 +178,7 @@ class XISFGeometry:
         """Check if this has more than 2 dimensions."""
         return len(self.dimensions) > 2
     
-    def to_fits_shape(self) -> Tuple[int, ...]:
+    def to_fits_shape(self) -> tuple[int, ...]:
         """
         Convert to FITS array shape.
         

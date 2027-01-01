@@ -1,21 +1,34 @@
-import os
-import time
-import logging
 import configparser
-from datetime import datetime
+import logging
+import os
 
 from PySide6.QtCore import Qt, QUrl
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, 
-                               QLineEdit, QComboBox, QTreeWidget, QTreeWidgetItem,
-                               QCheckBox, QProgressDialog, QApplication, QMessageBox,
-                               QMenu, QDialog, QDialogButtonBox)
-from PySide6.QtGui import QFont, QDesktopServices, QTextCursor, QIcon
+from PySide6.QtGui import QDesktopServices, QTextCursor
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMenu,
+    QMessageBox,
+    QProgressDialog,
+    QPushButton,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
-from astrofiler.core import fitsProcessing
-from astrofiler.models import fitsFile as FitsFileModel, fitsSession as FitsSessionModel, Masters as MastersModel
+from astrofiler.models import Masters as MastersModel
+from astrofiler.models import fitsFile as FitsFileModel
+from astrofiler.models import fitsSession as FitsSessionModel
+
+from ..paths import default_repo_folder, get_config_path
 from .download_dialog import SmartTelescopeDownloadDialog
-from .mappings_dialog import MappingsDialog
-from ..paths import get_config_path, default_repo_folder
 
 logger = logging.getLogger(__name__)
 
@@ -572,7 +585,7 @@ class ImagesWidget(QWidget):
 
         except Exception as e:
             logger.error(f"Error adding variable star target '{object_name}': {e}")
-            QMessageBox.critical(self, "Error", f"Failed to add variable star target:\n{str(e)}")
+            QMessageBox.critical(self, "Error", f"Failed to add variable star target:\n{e!s}")
 
     def _view_file(self, filename):
         """View file with configured external viewer"""
@@ -607,7 +620,7 @@ class ImagesWidget(QWidget):
                 
         except Exception as e:
             logger.error(f"Error viewing file {filename}: {e}")
-            QMessageBox.critical(self, "Error", f"Failed to open file:\n{str(e)}")
+            QMessageBox.critical(self, "Error", f"Failed to open file:\n{e!s}")
 
     def _delete_file(self, filename):
         """Delete file from disk"""
@@ -662,7 +675,7 @@ class ImagesWidget(QWidget):
                     
             except Exception as db_error:
                 logger.error(f"Error soft-deleting file from database: {db_error}")
-                QMessageBox.warning(self, "Database Error", f"Could not mark file as deleted:\n{str(db_error)}")
+                QMessageBox.warning(self, "Database Error", f"Could not mark file as deleted:\n{db_error!s}")
             
         except PermissionError:
             QMessageBox.critical(self, "Permission Error", f"Permission denied. Cannot delete file:\n{os.path.basename(filename)}")
@@ -672,7 +685,7 @@ class ImagesWidget(QWidget):
             logger.warning(f"File not found for deletion: {filename}")
         except Exception as e:
             logger.error(f"Error deleting file {filename}: {e}")
-            QMessageBox.critical(self, "Error", f"Failed to delete file:\n{str(e)}")
+            QMessageBox.critical(self, "Error", f"Failed to delete file:\n{e!s}")
 
     def _show_delete_confirmation_with_checkbox(self, filename):
         """Show delete confirmation dialog with 'Do not ask again' checkbox"""
@@ -978,7 +991,7 @@ class ImagesWidget(QWidget):
             if progress_dialog:
                 progress_dialog.close()
             logger.error(f"Error in load_repo: {e}")
-            QMessageBox.critical(self, "Error", f"An error occurred while loading the repository:\n{str(e)}")
+            QMessageBox.critical(self, "Error", f"An error occurred while loading the repository:\n{e!s}")
 
     def sync_repo(self):
         """Sync the repository by running registerFitsImages with moveFiles=False."""
@@ -1175,7 +1188,7 @@ class ImagesWidget(QWidget):
             if progress_dialog:
                 progress_dialog.close()
             logger.error(f"Error in sync_repo: {e}")
-            QMessageBox.critical(self, "Error", f"An error occurred while synchronizing the repository:\n{str(e)}")
+            QMessageBox.critical(self, "Error", f"An error occurred while synchronizing the repository:\n{e!s}")
     
     def clear_files(self):
         """Clear the file tree and delete all records from the database."""
@@ -1202,7 +1215,7 @@ class ImagesWidget(QWidget):
                 
             except Exception as e:
                 logger.error(f"Error clearing repository: {e}")
-                QMessageBox.critical(self, "Error", f"Failed to clear repository:\n{str(e)}")
+                QMessageBox.critical(self, "Error", f"Failed to clear repository:\n{e!s}")
 
     def open_mappings_dialog(self):
         """Open the mappings dialog"""
@@ -1239,5 +1252,5 @@ class ImagesWidget(QWidget):
                 self.log_text.setPlainText("Log file not found.")
                 logger.warning(f"Log file not found: {self.log_file_path}")
         except Exception as e:
-            self.log_text.setPlainText(f"Error loading log file: {str(e)}")
+            self.log_text.setPlainText(f"Error loading log file: {e!s}")
             logger.error(f"Error loading log file: {e}")

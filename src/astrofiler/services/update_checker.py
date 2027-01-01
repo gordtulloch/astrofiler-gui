@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import shlex
 import shutil
 import subprocess
@@ -22,12 +21,11 @@ import sys
 import threading
 import urllib.request
 from dataclasses import dataclass
-from typing import Optional, Tuple
+from pathlib import Path
 
-from PySide6.QtCore import QObject, Signal, QSettings, QUrl
+from PySide6.QtCore import QObject, QSettings, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
-
 
 GITHUB_LATEST_RELEASE_API = "https://api.github.com/repos/gordtulloch/astrofiler-gui/releases/latest"
 GITHUB_RELEASES_LATEST_PAGE = "https://github.com/gordtulloch/astrofiler-gui/releases/latest"
@@ -46,7 +44,7 @@ def _normalize_version_str(value: str) -> str:
     return v
 
 
-def _parse_version_tuple(value: str) -> Tuple[int, ...]:
+def _parse_version_tuple(value: str) -> tuple[int, ...]:
     """Best-effort parse: '1.2.0' -> (1,2,0). Non-numeric parts are ignored."""
     v = _normalize_version_str(value)
     parts = []
@@ -73,7 +71,7 @@ def _is_newer(latest: str, current: str) -> bool:
     return latest_t > current_t
 
 
-def _fetch_latest_release(timeout_s: float = 3.5) -> Optional[ReleaseInfo]:
+def _fetch_latest_release(timeout_s: float = 3.5) -> ReleaseInfo | None:
     req = urllib.request.Request(
         GITHUB_LATEST_RELEASE_API,
         headers={
@@ -99,7 +97,7 @@ class _UpdateSignal(QObject):
     ready = Signal(object)  # Optional[ReleaseInfo]
 
 
-def _find_upgrade_script() -> Optional[Path]:
+def _find_upgrade_script() -> Path | None:
     """Locate an upgrade script by walking up from this module."""
     here = Path(__file__).resolve()
     candidates: list[Path]
@@ -162,7 +160,7 @@ def _launch_upgrade_script_new_console() -> bool:
             ("xfce4-terminal", ["xfce4-terminal", "-e"]),
             ("xterm", ["xterm", "-e"]),
         ]
-        terminal_prefix: Optional[list[str]] = None
+        terminal_prefix: list[str] | None = None
         for exe, prefix in term_cmds:
             if shutil.which(exe):
                 terminal_prefix = prefix
@@ -200,7 +198,7 @@ def schedule_update_prompt(
 
     signal = _UpdateSignal(parent)
 
-    def on_ready(release: Optional[ReleaseInfo]) -> None:
+    def on_ready(release: ReleaseInfo | None) -> None:
         try:
             if release is None:
                 if show_if_check_failed:

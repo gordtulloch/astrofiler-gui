@@ -1,23 +1,39 @@
-import os
-import sys
-import glob
-import gzip
-import shutil
-import logging
 import datetime
+import glob
+import logging
+import os
 from datetime import datetime as dt
-from PySide6.QtCore import Qt
-from PySide6.QtCore import QSize
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, 
-                               QTreeWidget, QTreeWidgetItem, QAbstractItemView,
-                               QMenu, QProgressDialog, QApplication, QMessageBox,
-                               QFileDialog, QLabel, QProgressBar)
-from PySide6.QtGui import QFont, QDesktopServices, QIcon, QPixmap, QPainter, QColor, QBrush
-from PySide6.QtCore import QUrl
+
+from PySide6.QtCore import QSize, Qt, QUrl
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QDesktopServices,
+    QIcon,
+    QPainter,
+    QPixmap,
+)
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QHBoxLayout,
+    QLabel,
+    QMenu,
+    QMessageBox,
+    QProgressDialog,
+    QPushButton,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
 from astrofiler.core import fitsProcessing
 from astrofiler.core.utils import session_to_calibration_criteria
-from astrofiler.models import fitsFile as FitsFileModel, fitsSession as FitsSessionModel, Masters
+from astrofiler.models import Masters
+from astrofiler.models import fitsFile as FitsFileModel
+from astrofiler.models import fitsSession as FitsSessionModel
+
 from ..paths import get_config_path
 
 logger = logging.getLogger(__name__)
@@ -392,7 +408,7 @@ class SessionsWidget(QWidget):
 
             except Exception as e:
                 logger.error(f"Error regenerating thumbnail: {e}")
-                QMessageBox.critical(self, "Error", f"Failed to regenerate thumbnail:\n{str(e)}")
+                QMessageBox.critical(self, "Error", f"Failed to regenerate thumbnail:\n{e!s}")
         
         # View master action
         elif action == view_master_action:
@@ -435,7 +451,7 @@ class SessionsWidget(QWidget):
                 
         except Exception as e:
             logger.error(f"Error viewing master frame: {e}")
-            QMessageBox.critical(self, "Error", f"Failed to open master frame:\n{str(e)}")
+            QMessageBox.critical(self, "Error", f"Failed to open master frame:\n{e!s}")
 
     def _open_path_in_external_viewer(self, file_path: str) -> None:
         """Open a file path in the configured external FITS viewer (or OS default)."""
@@ -470,7 +486,7 @@ class SessionsWidget(QWidget):
                                         f"No application is available to open:\n{file_path}")
         except Exception as e:
             logger.error(f"Failed to open file in external viewer: {e}")
-            QMessageBox.critical(self, "Error", f"Failed to open file:\n{str(e)}")
+            QMessageBox.critical(self, "Error", f"Failed to open file:\n{e!s}")
     
     def checkout_session(self, item):
         """Create symbolic links for session files in a Siril-friendly format"""
@@ -491,13 +507,14 @@ class SessionsWidget(QWidget):
     def calibrate_session(self, item, *, confirm: bool = True, show_results: bool = True):
         """Calibrate light frames in a session using available master frames"""
         try:
-            from astropy.io import fits
-            import numpy as np
-            from ..core.master_manager import get_master_manager
-            from ..models import Masters
-            from ..core.utils import normalize_file_path
-            import uuid
             import hashlib
+            import uuid
+
+            import numpy as np
+            from astropy.io import fits
+
+            from ..core.master_manager import get_master_manager
+            from ..core.utils import normalize_file_path
             
             # Get session ID from tree item
             session_id = item.data(0, Qt.UserRole)
@@ -593,8 +610,8 @@ class SessionsWidget(QWidget):
                 reply = QMessageBox.question(self, "Calibrate Session",
                     f"Calibrate light frames in session {object_name} ({session_date})?\n\n"
                     f"Available master frames:\n" + "\n".join(available_masters) + "\n\n"
-                    f"Calibrated frames will be saved with 'cal_' prefix.\n"
-                    f"Source uncalibrated frames will be soft-deleted.",
+                    "Calibrated frames will be saved with 'cal_' prefix.\n"
+                    "Source uncalibrated frames will be soft-deleted.",
                     QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
                 
                 if reply != QMessageBox.Yes:
@@ -688,9 +705,9 @@ class SessionsWidget(QWidget):
             except Exception as e:
                 progress.close()
                 if show_results:
-                    QMessageBox.critical(self, "Error", f"Failed to load master frames: {str(e)}")
+                    QMessageBox.critical(self, "Error", f"Failed to load master frames: {e!s}")
                 logger.error(f"Error loading master frames: {e}")
-                return {"error": f"Failed to load master frames: {str(e)}"}
+                return {"error": f"Failed to load master frames: {e!s}"}
             
             # Calibrate each light frame
             calibrated_count = 0
@@ -850,13 +867,13 @@ class SessionsWidget(QWidget):
             progress.close()
             
             # Show results
-            message = f"Calibration complete!\n\n"
+            message = "Calibration complete!\n\n"
             message += f"Processed: {len(light_files)} files\n"
             message += f"Calibrated: {calibrated_count}\n"
             message += f"Skipped: {skipped_count}\n"
             message += f"Errors: {error_count}\n\n"
-            message += f"Calibrated frames saved with 'cal_' prefix.\n"
-            message += f"Source frames marked as soft-deleted."
+            message += "Calibrated frames saved with 'cal_' prefix.\n"
+            message += "Source frames marked as soft-deleted."
             
             if show_results:
                 if calibrated_count > 0:
@@ -881,8 +898,8 @@ class SessionsWidget(QWidget):
             
         except Exception as e:
             if show_results:
-                QMessageBox.critical(self, "Error", f"Failed to calibrate session: {str(e)}")
-            logger.error(f"Error in calibrate_session: {str(e)}")
+                QMessageBox.critical(self, "Error", f"Failed to calibrate session: {e!s}")
+            logger.error(f"Error in calibrate_session: {e!s}")
             return {"error": str(e)}
 
         # === SESSION MANAGEMENT METHODS ===
@@ -1021,7 +1038,7 @@ class SessionsWidget(QWidget):
             logger.info(f"Stack cancelled: {e}")
         except Exception as e:
             logger.error(f"Error creating stack: {e}")
-            QMessageBox.critical(self, "Error", f"Failed to create stack:\n{str(e)}")
+            QMessageBox.critical(self, "Error", f"Failed to create stack:\n{e!s}")
 
     def photometric_stack_session(self, item):
         """Create a photometry-safe stack of light frames and open it in the external viewer."""
@@ -1029,8 +1046,8 @@ class SessionsWidget(QWidget):
         try:
             from astrofiler.core.master_manager import get_master_manager
             from astrofiler.core.utils import sanitize_filesystem_name
-            from astrofiler.models import fitsSession as FitsSessionModel
             from astrofiler.models import fitsFile as FitsFileModel
+            from astrofiler.models import fitsSession as FitsSessionModel
 
             session_id = item.data(0, Qt.UserRole)
             if not session_id:
@@ -1168,12 +1185,22 @@ class SessionsWidget(QWidget):
             logger.info(f"Photometric stack cancelled: {e}")
         except Exception as e:
             logger.error(f"Error creating photometric stack: {e}")
-            QMessageBox.critical(self, "Error", f"Failed to create photometric stack:\n{str(e)}")
+            QMessageBox.critical(self, "Error", f"Failed to create photometric stack:\n{e!s}")
 
     def show_session_properties(self, session_item):
         """Show detailed properties for a session"""
         try:
-            from PySide6.QtWidgets import QDialog, QVBoxLayout, QTextEdit, QDialogButtonBox, QTabWidget, QWidget, QTableWidget, QTableWidgetItem, QHeaderView
+            from PySide6.QtWidgets import (
+                QDialog,
+                QDialogButtonBox,
+                QHeaderView,
+                QTableWidget,
+                QTableWidgetItem,
+                QTabWidget,
+                QTextEdit,
+                QVBoxLayout,
+                QWidget,
+            )
             
             parent = session_item.parent()
             if not parent:
@@ -1210,8 +1237,8 @@ class SessionsWidget(QWidget):
             session_info = QTextEdit()
             session_info.setReadOnly(True)
             
-            info_content = f"Session Properties\n"
-            info_content += f"=" * 50 + "\n\n"
+            info_content = "Session Properties\n"
+            info_content += "=" * 50 + "\n\n"
             info_content += f"Session ID: {session.fitsSessionId}\n"
             info_content += f"Object Name: {session.fitsSessionObjectName}\n"
             info_content += f"Date: {session.fitsSessionDate}\n"
@@ -1224,12 +1251,12 @@ class SessionsWidget(QWidget):
             info_content += f"Offset: {session.fitsSessionOffset or 'Unknown'}\n"
             info_content += f"Filter: {session.fitsSessionFilter or 'Unknown'}\n\n"
             
-            info_content += f"Calibration Links:\n"
+            info_content += "Calibration Links:\n"
             info_content += f"Bias Session: {session.fitsBiasSession or 'Not linked'}\n"
             info_content += f"Dark Session: {session.fitsDarkSession or 'Not linked'}\n"
             info_content += f"Flat Session: {session.fitsFlatSession or 'Not linked'}\n\n"
             
-            info_content += f"Master Frames:\n"
+            info_content += "Master Frames:\n"
             info_content += f"Bias Master: {session.fitsBiasMaster or 'Not available'}\n"
             info_content += f"Dark Master: {session.fitsDarkMaster or 'Not available'}\n"
             info_content += f"Flat Master: {session.fitsFlatMaster or 'Not available'}\n"
@@ -2035,8 +2062,9 @@ class SessionsWidget(QWidget):
     def run_auto_calibration(self):
         """Run the auto-calibration workflow with customizable operation selection"""
         try:
-            from .auto_calibration_dialog import AutoCalibrationDialog
             from PySide6.QtWidgets import QDialog
+
+            from .auto_calibration_dialog import AutoCalibrationDialog
             
             # Create and show the workflow selection dialog
             dialog = AutoCalibrationDialog(self)

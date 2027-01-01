@@ -5,17 +5,15 @@ This module contains the core auto-calibration functions extracted from AutoCali
 for direct use by the GUI, avoiding subprocess calls.
 """
 
+import configparser
 import logging
 import os
-import configparser
-from typing import Optional, Dict, Any, List
-from datetime import datetime
+from typing import Any
 
 # Import database models and core functionality
-from ..models import fitsFile, fitsSession, Masters
-from ..database import DatabaseManager
-from .master_manager import get_master_manager
+from ..models import Masters, fitsFile, fitsSession
 from ..paths import DEFAULT_CONFIG_PATH
+from .master_manager import get_master_manager
 
 
 def load_config(config_path: str = DEFAULT_CONFIG_PATH) -> configparser.ConfigParser:
@@ -25,7 +23,7 @@ def load_config(config_path: str = DEFAULT_CONFIG_PATH) -> configparser.ConfigPa
     return config
 
 
-def get_auto_calibration_config(config: configparser.ConfigParser) -> Dict[str, Any]:
+def get_auto_calibration_config(config: configparser.ConfigParser) -> dict[str, Any]:
     """Get auto-calibration configuration settings."""
     return {
         'min_files_per_master': config.getint('auto_calibration', 'min_files_per_master', fallback=3),
@@ -58,8 +56,8 @@ def validate_database_access() -> bool:
         return False
 
 
-def analyze_calibration_opportunities(config: configparser.ConfigParser, session_id: Optional[str] = None, 
-                                   min_files: Optional[int] = None, progress_callback=None) -> Optional[Dict[str, Any]]:
+def analyze_calibration_opportunities(config: configparser.ConfigParser, session_id: str | None = None, 
+                                   min_files: int | None = None, progress_callback=None) -> dict[str, Any] | None:
     """
     Analyze calibration sessions to identify master frame creation opportunities.
     
@@ -205,7 +203,7 @@ def analyze_calibration_opportunities(config: configparser.ConfigParser, session
         return None
 
 
-def create_master_frames(config: configparser.ConfigParser, session_id: Optional[str] = None, 
+def create_master_frames(config: configparser.ConfigParser, session_id: str | None = None, 
                         force: bool = False, dry_run: bool = False, verbose: bool = False, progress_callback=None) -> bool:
     """
     Create master calibration frames from calibration sessions.
@@ -356,7 +354,7 @@ def create_master_frames(config: configparser.ConfigParser, session_id: Optional
         return False
 
 
-def calibrate_light_frames(config: configparser.ConfigParser, session_id: Optional[str] = None, 
+def calibrate_light_frames(config: configparser.ConfigParser, session_id: str | None = None, 
                           force_recalibrate: bool = False, dry_run: bool = False, progress_callback=None) -> bool:
     """
     Calibrate light frames using available master frames.
@@ -372,7 +370,11 @@ def calibrate_light_frames(config: configparser.ConfigParser, session_id: Option
         True if successful, False otherwise
     """
     try:
-        from .light_calibration import calibrate_session_lights, find_light_sessions_for_calibration, get_calibration_statistics
+        from .light_calibration import (
+            calibrate_session_lights,
+            find_light_sessions_for_calibration,
+            get_calibration_statistics,
+        )
         
         logging.info("Starting light frame calibration...")
         if force_recalibrate:
@@ -458,7 +460,7 @@ def calibrate_light_frames(config: configparser.ConfigParser, session_id: Option
         if progress_callback:
             progress_callback(100, f"Calibration complete - {total_processed} frames processed")
         
-        logging.info(f"Light frame calibration complete:")
+        logging.info("Light frame calibration complete:")
         logging.info(f"  - Sessions processed: {calibrated_count}/{total_sessions}")
         logging.info(f"  - Frames calibrated: {frames_calibrated}")
         logging.info(f"  - Sessions with errors: {error_count}")
@@ -471,7 +473,7 @@ def calibrate_light_frames(config: configparser.ConfigParser, session_id: Option
         return False
 
 
-def perform_quality_assessment(config: configparser.ConfigParser, session_id: Optional[str] = None, 
+def perform_quality_assessment(config: configparser.ConfigParser, session_id: str | None = None, 
                               generate_report: bool = False, progress_callback=None) -> bool:
     """
     Perform enhanced quality assessment on frames using SEP-based star detection.
@@ -483,8 +485,8 @@ def perform_quality_assessment(config: configparser.ConfigParser, session_id: Op
         logging.info("Starting enhanced quality assessment with SEP star detection...")
         
         # Import the enhanced quality analyzer
+        from ..models import fitsFile
         from .enhanced_quality import EnhancedQualityAnalyzer
-        from ..models import fitsFile, db
         
         analyzer = EnhancedQualityAnalyzer()
         
@@ -569,7 +571,7 @@ def perform_quality_assessment(config: configparser.ConfigParser, session_id: Op
         return False
 
 
-def run_complete_workflow(config: configparser.ConfigParser, session_id: Optional[str] = None, 
+def run_complete_workflow(config: configparser.ConfigParser, session_id: str | None = None, 
                          force: bool = False, dry_run: bool = False, progress_callback=None) -> bool:
     """
     Run the complete auto-calibration workflow.

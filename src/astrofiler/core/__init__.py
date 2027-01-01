@@ -13,29 +13,33 @@ astrofiler_file.py for better maintainability and organization:
 
 import os
 import sys
-from typing import Optional, Union, Any
-
-from ..types import FilePath
+from typing import Any, Optional, Union
 
 from .. import __version__  # defined once in astrofiler/__init__.py
+from ..paths import default_repo_folder, default_source_folder, get_config_path
+from ..types import FilePath
+from .calibration import CalibrationProcessor
+from .compress_files import (
+    compress_fits_file,
+    get_fits_compressor,
+    is_compression_enabled,
+)
+from .enhanced_quality import EnhancedQualityAnalyzer
 
 # Import key classes and functions for convenient access
 from .file_processing import FileProcessor
-from .calibration import CalibrationProcessor
-from .enhanced_quality import EnhancedQualityAnalyzer
-from .repository import RepositoryManager
 from .master_manager import MasterFrameManager, get_master_manager
-from .compress_files import get_fits_compressor, compress_fits_file, is_compression_enabled
+from .repository import RepositoryManager
 from .session_processing import SessionProcessor
 from .utils import (
+    clearMappingCache,
+    dwarfFixHeader,
+    get_master_calibration_path,
+    mapFitsHeader,
     normalize_file_path,
     sanitize_filesystem_name,
-    dwarfFixHeader,
-    mapFitsHeader,
-    clearMappingCache,
-    get_master_calibration_path
 )
-from ..paths import get_config_path, default_repo_folder, default_source_folder
+
 
 # Create a unified processing class that combines all functionality
 class fitsProcessing:
@@ -63,20 +67,20 @@ class fitsProcessing:
         self.repoFolder: str = self.config.get('DEFAULT', 'repo', fallback=default_repo_folder())
     
     # Delegate methods to appropriate processors with original signatures
-    def calculateFileHash(self, filePath: FilePath) -> Optional[str]:
+    def calculateFileHash(self, filePath: FilePath) -> str | None:
         """Calculate hash for file - delegates to FileProcessor."""
         return self.file_processor.calculateFileHash(filePath)
     
-    def registerFitsImage(self, root: str, file: str, moveFiles: bool) -> Union[str, bool]:
+    def registerFitsImage(self, root: str, file: str, moveFiles: bool) -> str | bool:
         """Register FITS image - original signature from astrofiler_file."""
         return self.file_processor.registerFitsImage(root, file, moveFiles)
 
     def registerMasters(
         self,
         progress_callback=None,
-        source_folder: Optional[str] = None,
+        source_folder: str | None = None,
         moveFiles: bool = False,
-        destination_folder: Optional[str] = None,
+        destination_folder: str | None = None,
         precount: bool = False,
         master_callback=None,
     ):
@@ -235,10 +239,14 @@ class fitsProcessing:
                   calibration_opportunities, light_frames_calibrated, errors
         """
         import logging
+
         from .auto_calibration import (
-            load_config, validate_database_access,
-            analyze_calibration_opportunities, create_master_frames,
-            calibrate_light_frames, perform_quality_assessment
+            analyze_calibration_opportunities,
+            calibrate_light_frames,
+            create_master_frames,
+            load_config,
+            perform_quality_assessment,
+            validate_database_access,
         )
         
         logger = logging.getLogger(__name__)
@@ -314,7 +322,7 @@ class fitsProcessing:
                             raise Exception("Quality assessment failed")
                 
                 except Exception as e:
-                    error_msg = f"{operation} operation failed: {str(e)}"
+                    error_msg = f"{operation} operation failed: {e!s}"
                     logger.error(error_msg)
                     results['errors'].append(error_msg)
                     
@@ -340,7 +348,7 @@ class fitsProcessing:
             logger.info(f"Auto-calibration workflow completed: {results}")
             
         except Exception as e:
-            error_msg = f"Auto-calibration workflow failed: {str(e)}"
+            error_msg = f"Auto-calibration workflow failed: {e!s}"
             logger.error(error_msg, exc_info=True)
             results['status'] = 'error'
             results['message'] = error_msg
@@ -375,21 +383,21 @@ class fitsProcessing:
 
 # Export the main class for backwards compatibility
 __all__ = [
-    'fitsProcessing',
-    'FileProcessor', 
     'CalibrationProcessor',
     'EnhancedQualityAnalyzer',
-    'RepositoryManager',
+    'FileProcessor',
     'MasterFrameManager',
+    'RepositoryManager',
     'SessionProcessor',
-    'get_master_manager',
-    'get_fits_compressor',
-    'compress_fits_file',
-    'is_compression_enabled',
-    'normalize_file_path',
-    'sanitize_filesystem_name',
-    'dwarfFixHeader',
-    'mapFitsHeader',
     'clearMappingCache',
-    'get_master_calibration_path'
+    'compress_fits_file',
+    'dwarfFixHeader',
+    'fitsProcessing',
+    'get_fits_compressor',
+    'get_master_calibration_path',
+    'get_master_manager',
+    'is_compression_enabled',
+    'mapFitsHeader',
+    'normalize_file_path',
+    'sanitize_filesystem_name'
 ]

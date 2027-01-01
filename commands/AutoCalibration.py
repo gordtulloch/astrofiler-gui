@@ -68,11 +68,11 @@ Examples:
     python AutoCalibration.py --dry-run -v
 """
 
-import sys
-import os
 import argparse
-import logging
 import configparser
+import logging
+import os
+import sys
 from datetime import datetime
 
 # Configure Python path for new package structure - must be before any astrofiler imports
@@ -83,9 +83,9 @@ src_path = os.path.join(project_root, 'src')
 if src_path in sys.path:
     sys.path.remove(src_path)
 sys.path.insert(0, src_path)
-from astrofiler.paths import DEFAULT_CONFIG_PATH, get_log_path, default_repo_folder
 
-import time
+from astrofiler.paths import DEFAULT_CONFIG_PATH, default_repo_folder, get_log_path
+
 
 def ensure_astrofiler_imports():
     """Ensure astrofiler package can be imported correctly from src directory"""
@@ -215,7 +215,7 @@ def analyze_calibration_opportunities(config, session_id=None, min_files=None):
         # Get master statistics to show current state
         stats = master_manager.get_master_statistics()
         
-        logging.info(f"Current master frame status:")
+        logging.info("Current master frame status:")
         logging.info(f"  - Total masters: {stats.get('total_masters', 0)}")
         logging.info(f"  - Bias masters: {stats.get('by_type', {}).get('bias', 0)}")
         logging.info(f"  - Dark masters: {stats.get('by_type', {}).get('dark', 0)}")
@@ -267,7 +267,7 @@ def analyze_calibration_opportunities(config, session_id=None, min_files=None):
         logging.info(f"Found {total_sessions} total calibration sessions")
         
         # Report analysis results
-        logging.info(f"\n=== MASTER CREATION OPPORTUNITIES ===")
+        logging.info("\n=== MASTER CREATION OPPORTUNITIES ===")
         
         total_opportunities = 0
         for cal_type in ['bias', 'dark', 'flat']:
@@ -287,13 +287,13 @@ def analyze_calibration_opportunities(config, session_id=None, min_files=None):
         
         if total_opportunities > 0:
             logging.info(f"\nTotal opportunities: {total_opportunities} sessions ready for master creation")
-            logging.info(f"To create these masters, run:")
-            logging.info(f"  python AutoCalibration.py -o masters -v")
+            logging.info("To create these masters, run:")
+            logging.info("  python AutoCalibration.py -o masters -v")
         else:
             logging.info(f"\nNo calibration sessions found with sufficient files ({actual_min_files}+ each)")
         
         # Analyze light frames calibration status
-        logging.info(f"\n=== LIGHT FRAME CALIBRATION STATUS ===")
+        logging.info("\n=== LIGHT FRAME CALIBRATION STATUS ===")
         
         from astrofiler.models import fitsFile as FitsFileModel
         
@@ -321,7 +321,7 @@ def analyze_calibration_opportunities(config, session_id=None, min_files=None):
             logging.info(f"  - Calibration progress: {calibration_percentage:.1f}%")
         
         # Analyze soft-deleted frames
-        logging.info(f"\n=== SOFT-DELETED FRAMES ===")
+        logging.info("\n=== SOFT-DELETED FRAMES ===")
         
         # Count soft-deleted light frames
         soft_deleted_lights = FitsFileModel.select().where(
@@ -356,8 +356,8 @@ def analyze_calibration_opportunities(config, session_id=None, min_files=None):
         logging.info(f"    • Flat frames: {soft_deleted_flat}")
         
         if total_soft_deleted > 0:
-            logging.info(f"\nTo permanently remove soft-deleted frames:")
-            logging.info(f"  Use the AstroFiler GUI Duplicates widget to manage deleted files")
+            logging.info("\nTo permanently remove soft-deleted frames:")
+            logging.info("  Use the AstroFiler GUI Duplicates widget to manage deleted files")
         
         return {
             'total_opportunities': total_opportunities,
@@ -387,7 +387,9 @@ def create_master_frames(config, session_id=None, force=False, dry_run=False, ve
     """Create master calibration frames - wrapper for core library function"""
     ensure_astrofiler_imports()
     
-    from astrofiler.core.auto_calibration import create_master_frames as core_create_master_frames
+    from astrofiler.core.auto_calibration import (
+        create_master_frames as core_create_master_frames,
+    )
     
     logging.info("Starting master frame creation...")
     
@@ -419,9 +421,9 @@ def clear_all_masters(config, dry_run=False):
     Returns:
         bool: True if successful, False otherwise
     """
-    from astrofiler.core.master_manager import get_master_manager
-    from astrofiler.models import Masters
     import os
+
+    from astrofiler.models import Masters
     
     logging.info("Starting master frames cleanup...")
     
@@ -654,7 +656,9 @@ def calibrate_light_frames(config, session_id=None, force=False, dry_run=False):
     """
     ensure_astrofiler_imports()
     
-    from astrofiler.core.auto_calibration import calibrate_light_frames as core_calibrate_light_frames
+    from astrofiler.core.auto_calibration import (
+        calibrate_light_frames as core_calibrate_light_frames,
+    )
     
     logging.info("Starting light frame calibration...")
     if force:

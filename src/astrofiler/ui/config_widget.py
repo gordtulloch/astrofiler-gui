@@ -1,12 +1,30 @@
-import os
-import logging
 import configparser
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, 
-                               QGroupBox, QLineEdit, QPushButton, QCheckBox, 
-                               QComboBox, QSpinBox, QFileDialog, QMessageBox,
-                               QApplication, QTabWidget)
-from ..credentials import ITELESCOPE_PASSWORD, get_ini_secret, protect_config_file, store_ini_secret
+import logging
+import os
+
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QSpinBox,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..credentials import (
+    ITELESCOPE_PASSWORD,
+    get_ini_secret,
+    protect_config_file,
+    store_ini_secret,
+)
 from ..paths import get_config_path
 
 logger = logging.getLogger(__name__)
@@ -837,7 +855,11 @@ class ConfigWidget(QWidget):
     
     def on_theme_changed(self, theme_name):
         """Handle theme changes"""
-        from .main_window import get_dark_stylesheet, get_light_stylesheet, detect_system_theme
+        from .main_window import (
+            detect_system_theme,
+            get_dark_stylesheet,
+            get_light_stylesheet,
+        )
         
         app = QApplication.instance()
         if theme_name == "Dark":

@@ -8,8 +8,8 @@ from astrofiler import credentials
 from astrofiler.credentials import ITELESCOPE_PASSWORD, get_ini_secret, store_ini_secret
 
 keyring = pytest.importorskip("keyring")
-from keyring.backend import KeyringBackend  # noqa: E402
-from keyring.errors import PasswordDeleteError  # noqa: E402
+from keyring.backend import KeyringBackend
+from keyring.errors import PasswordDeleteError
 
 
 class MemoryKeyring(KeyringBackend):

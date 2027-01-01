@@ -4,12 +4,12 @@ ZIP archive handler for AstroFiler.
 Extracts FITS files from ZIP archives.
 """
 
+import logging
 import os
 import zipfile
-import logging
-from typing import List
-from ....types import FilePath
+
 from ....exceptions import FileProcessingError
+from ....types import FilePath
 from .. import BaseFileFormatHandler
 
 logger = logging.getLogger(__name__)
@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 class ZipFileHandler(BaseFileFormatHandler):
     """Handler for ZIP archives containing FITS files."""
     
-    def _get_supported_extensions(self) -> List[str]:
+    def _get_supported_extensions(self) -> list[str]:
         """ZIP file extensions."""
         return ['.zip']
     
@@ -80,7 +80,7 @@ class ZipFileHandler(BaseFileFormatHandler):
                 file_path=str(file_path),
                 error_code="INVALID_ZIP"
             )
-        except (OSError, IOError) as e:
+        except OSError as e:
             raise FileProcessingError(
                 f"File system error during extraction: {e}",
                 file_path=str(file_path),
