@@ -14,8 +14,15 @@ APPDIR="build/AstroFiler.AppDir"
 rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/lib" "$APPDIR/usr/share/applications"
 cp -R dist/AstroFiler "$APPDIR/usr/lib/astrofiler"
+# The GLib stack must come from the host: the build machine's (older) copy clashes with the host's
+# gio/gvfs/dconf modules ("undefined symbol: g_task_set_static_name") and corrupts Qt's use of them.
+find "$APPDIR/usr/lib/astrofiler" \( -name 'libglib-2.0.so*' -o -name 'libgio-2.0.so*' -o -name 'libgobject-2.0.so*' \
+    -o -name 'libgmodule-2.0.so*' -o -name 'libgthread-2.0.so*' \) -delete
 cp astrofiler.png "$APPDIR/astrofiler.png"
 cp "$APPDIR/astrofiler.png" "$APPDIR/.DirIcon"
+# hicolor copy too, so launchers that integrate the AppImage find the icon by name
+mkdir -p "$APPDIR/usr/share/icons/hicolor/256x256/apps"
+cp "$APPDIR/astrofiler.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/astrofiler.png"
 
 cat > "$APPDIR/astrofiler.desktop" <<'DESKTOP'
 [Desktop Entry]
